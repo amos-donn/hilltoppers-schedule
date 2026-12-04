@@ -645,10 +645,18 @@
     } catch (e) { /* private mode */ }
   }
 
+  // A day whose blocks are split by grade (a "grades" array on any block)
+  // cannot be drawn for someone whose grade is unknown: every variant would
+  // appear at once -- on Capstone Day that is three 8:30 chapels and four
+  // lunches. The card asks for the grade when this is true, so the decision
+  // lives here next to the filter that needs it.
+  function hasGradeSpecificBlocks(blocks) {
+    return (blocks || []).some(function (b) { return b.grades && b.grades.length > 0; });
+  }
+
   function gradeFilteredBlocks(blocks, grade) {
     var list = blocks || [];
-    var hasGradeSpecific = list.some(function (b) { return b.grades && b.grades.length > 0; });
-    if (!hasGradeSpecific || grade == null) return list;
+    if (!hasGradeSpecificBlocks(list) || grade == null) return list;
     return list.filter(function (b) { return !b.grades || b.grades.indexOf(grade) >= 0; });
   }
 
@@ -682,6 +690,7 @@
     saveSelectedFriend: saveSelectedFriend,
     loadIdentity: loadIdentity,
     saveIdentity: saveIdentity,
+    hasGradeSpecificBlocks: hasGradeSpecificBlocks,
     gradeFilteredBlocks: gradeFilteredBlocks,
     friendLocation: friendLocation,
     GRADE_LABELS: GRADE_LABELS,

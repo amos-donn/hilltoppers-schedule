@@ -99,6 +99,10 @@
     var emptyActionHtml = opts.emptyActionHtml || null;
     var onEmptyAction = opts.onEmptyAction || null;
     var onOpenSettings = opts.onOpenSettings || null;
+    // Told when the viewer answers the grade question, so the account can carry
+    // the answer to their other devices. Optional: without it the card still
+    // saves the grade in this browser.
+    var onGradeChosen = opts.onGradeChosen || null;
     var baseDate = state.schedule.dateKey ? H.parseDateKey(state.schedule.dateKey) : H.parseDateKey(H.todayKey());
 
     // The live elements a clock tick writes to without a full render: the
@@ -117,6 +121,55 @@
 
     function ownerBlocks(owner) {
       return H.gradeFilteredBlocks(state.schedule.blocks, owner ? owner.grade : null);
+    }
+
+    // True when the day is split by grade and this is your own schedule with no
+    // grade yet. A friend's schedule carries their grade from the Worker, so
+    // this only ever fires for you; asking you to pick a grade to draw someone
+    // else's day would apply your answer to them.
+    function needsGrade(owner) {
+      if (!owner || owner !== state.self || owner.grade != null) return false;
+      var blocks = state.schedule.blocks || [];
+      return H.hasGradeSpecificBlocks
+        ? H.hasGradeSpecificBlocks(blocks)
+        : blocks.some(function (b) { return b.grades && b.grades.length > 0; });
+    }
+
+    // The question the extension's popup asks on a day like Capstone Day, where
+    // every block belongs to a grade. Without an answer the card would stack
+    // three 8:30 chapels and four lunches, so it asks instead of guessing.
+    function gradePrompt() {
+      var wrap = el('div', { class: 'status-ended grade-prompt' }, [
+        el('h2', { text: 'Which grade are you in?' }),
+        el('p', { text: 'Today runs a different schedule for each grade.' })
+      ]);
+      var row = el('div', { class: 'grade-prompt-options' });
+      H.ALL_GRADES.forEach(function (grade) {
+        var button = el('button', {
+          type: 'button', class: 'grade-prompt-option',
+          text: H.GRADE_LABELS[grade] || ('Grade ' + grade)
+        });
+        // Choosing a grade is not the whole-card tap that folds the day.
+        button.addEventListener('click', function (event) { event.stopPropagation(); chooseGrade(grade); });
+        button.addEventListener('keydown', function (event) { event.stopPropagation(); });
+        row.appendChild(button);
+      });
+      wrap.appendChild(row);
+      return wrap;
+    }
+
+    // Saved under the key the settings page reads, so the answer survives the
+    // visit and Settings shows the same grade rather than asking again.
+    function chooseGrade(grade) {
+      var prefs = H.loadSchedulePrefs();
+      prefs.graduationYear = H.graduationYearFromGrade(grade);
+      H.saveSchedulePrefs(prefs);
+      if (state.self) state.self.grade = grade;
+      state.scheduleExpanded = false;
+      if (onGradeChosen) {
+        try { onGradeChosen(grade); } catch (e) { /* the saved preference still applies */ }
+      }
+      render();
     }
     function friendLabel(friend) {
       return friend.name ? friend.name + ' (' + friend.email + ')' : friend.email;
@@ -626,13 +679,17 @@
     // Your own day, collapsed to the live status card and expandable to the
     // whole timetable. The name row carries the block period and the gear.
     function renderPrimary(owner, headingText) {
-      var filtered = ownerBlocks(owner);
+      // Asking for the grade replaces the status body rather than sitting next
+      // to it: until the answer is in, any number drawn here would belong to a
+      // grade the viewer may not be in.
+      var asking = needsGrade(owner);
+      var filtered = asking ? [] : ownerBlocks(owner);
       var status = H.computeStatus(filtered, baseDate, state.now);
-      var progressBar = H.computeProgressBar(filtered, status.currentBlock, status.nextBlock, baseDate, state.now, owner.timeFormat);
+      var progressBar = asking ? null : H.computeProgressBar(filtered, status.currentBlock, status.nextBlock, baseDate, state.now, owner.timeFormat);
 
       // The block the status below is about, named on the name row so the card
       // reads in one line instead of stacking a badge above the subject.
-      var statusBlock = status.currentBlock || status.nextBlock;
+      var statusBlock = asking ? null : (status.currentBlock || status.nextBlock);
       var blockKey = statusBlock ? H.getBlockKey(statusBlock.name) : '';
 
       var section = el('section', { class: 'status' }, [
@@ -640,13 +697,13 @@
           el('p', { class: 'friend-heading', text: headingText }),
           blockKey ? el('span', { class: 'current-block-badge', text: blockKey + ' Block' }) : null
         ]),
-        statusBody(owner, status)
+        asking ? gradePrompt() : statusBody(owner, status)
       ]);
 
       // The lunch-wave countdown used to live on the "Schedule" button. The day
       // list now appears under a whole-card tap, so the note moves onto the
       // card body where it stays visible whether the day is open or folded.
-      var note = lunchCountdown(owner, status.currentBlock);
+      var note = asking ? null : lunchCountdown(owner, status.currentBlock);
       if (note) section.appendChild(el('p', { class: 'schedule-note', text: note }));
 
       if (progressBar) {
@@ -667,21 +724,25 @@
       // lunch-wave row is a tap target of its own and lives in the day list
       // below, out of this handler's reach.
       var card = el('div', { class: 'primary-card' }, [noticesAccount(), settingsButton(), section]);
-      section.classList.add('is-tappable');
-      section.setAttribute('role', 'button');
-      section.setAttribute('tabindex', '0');
-      section.setAttribute('aria-expanded', String(state.scheduleExpanded));
+      // While the grade is being asked the body is not a tap target: the four
+      // answers are the only thing to do with it.
+      if (!asking) {
+        section.classList.add('is-tappable');
+        section.setAttribute('role', 'button');
+        section.setAttribute('tabindex', '0');
+        section.setAttribute('aria-expanded', String(state.scheduleExpanded));
+        section.addEventListener('click', function () { toggleDay(); });
+        section.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDay(); }
+        });
+
+        var accordion = scheduleAccordion(owner, status, state.scheduleExpanded, null, null, true);
+        if (accordion) card.appendChild(accordion);
+      }
       function toggleDay() {
         state.scheduleExpanded = !state.scheduleExpanded;
         render();
       }
-      section.addEventListener('click', function () { toggleDay(); });
-      section.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDay(); }
-      });
-
-      var accordion = scheduleAccordion(owner, status, state.scheduleExpanded, null, null, true);
-      if (accordion) card.appendChild(accordion);
       return card;
     }
 

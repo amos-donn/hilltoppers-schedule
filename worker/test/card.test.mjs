@@ -961,6 +961,125 @@ await test('an ask whose access already exists reads Granted, not Pending', asyn
   assert.doesNotMatch(panel, /Pending/, 'and stops saying Pending');
 });
 
+// ---------------------------------------------------------------------------
+// A day split by grade: ask which grade, then draw only that grade's day.
+// ---------------------------------------------------------------------------
+// Upstream's popup asks for a grade when the day's blocks carry "grades" and
+// none is saved. Without that, every variant is drawn at once -- on Capstone
+// Day that is three 8:30 chapels and four lunches.
+function mountCardOnly() {
+  const d = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'https://amos-donn.github.io/hilltoppers-schedule/index.html',
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+  });
+  const w = d.window;
+  for (const f of ['notices-core.js', 'schedule-core.js', 'account.js', 'schedule-card.js']) {
+    const s = w.document.createElement('script');
+    s.textContent = readFileSync(repoPath(f), 'utf8');
+    w.document.head.appendChild(s);
+  }
+  return w;
+}
+
+// The shape of 2026-12-04: every block belongs to a grade.
+const capstoneDay = (w) => ({
+  dateKey: w.HT.todayKey(),
+  dayType: 'Green Day',
+  details: 'Capstone Day',
+  blocks: [
+    { id: 'cap-1', name: 'Chapel in Fuller Hall', start: '08:30', end: '08:45', grades: [11, 12] },
+    { id: 'cap-2', name: 'Chapel in the South Church', start: '08:30', end: '08:45', grades: [9] },
+    { id: 'cap-3', name: 'Chapel in Alumni Gym', start: '08:30', end: '08:45', grades: [10] },
+    { id: 'cap-4', name: 'Junior Programming', start: '11:30', end: '12:50', grades: [11] },
+    { id: 'cap-5', name: 'Senior Session', start: '10:50', end: '12:10', grades: [12] },
+  ],
+});
+
+function mountGradeCard(w, { graduationYear = null, chosen = [] } = {}) {
+  const prefs = { lunchPeriod: 1, timeFormat: '12h' };
+  if (graduationYear != null) prefs.graduationYear = graduationYear;
+  w.localStorage.setItem('schedulePreferences', JSON.stringify(prefs));
+  const self = w.HT.normalizeFriend({
+    email: 'sam@x.org',
+    name: 'Sam',
+    grade: graduationYear != null ? w.HT.gradeFromGraduationYear(graduationYear) : null,
+    lunchWave: 1,
+    timeFormat: '12h',
+    blockPrefs: w.HT.createEmptyPreferences(),
+  });
+  return w.ScheduleCard.mount(w.document.getElementById('root'), {
+    self,
+    loading: false,
+    schedule: capstoneDay(w),
+    onGradeChosen: (grade) => chosen.push(grade),
+  });
+}
+
+await test('a grade-split day asks for the grade instead of drawing every variant', async () => {
+  const w = mountCardOnly();
+  try {
+    const chosen = [];
+    mountGradeCard(w, { chosen });
+    const options = [...w.document.querySelectorAll('.grade-prompt-option')];
+    assert.equal(options.length, 4, 'one answer per grade');
+    assert.deepEqual(options.map((o) => o.textContent), ['Freshman', 'Sophomore', 'Junior', 'Senior']);
+    assert.match(w.document.getElementById('root').textContent, /Which grade are you in\?/);
+    assert.doesNotMatch(w.document.getElementById('root').textContent, /Fuller Hall|South Church|Alumni Gym/,
+      'no grade variant is drawn before the answer');
+
+    options[1].click();
+    assert.deepEqual(chosen, [10], 'the account is told the answer too');
+    const saved = JSON.parse(w.localStorage.getItem('schedulePreferences'));
+    assert.equal(saved.graduationYear, w.HT.graduationYearFromGrade(10),
+      'the grade is saved where the settings page reads it');
+    assert.equal(w.document.querySelector('.grade-prompt'), null, 'the question is answered');
+    const text = w.document.getElementById('root').textContent;
+    assert.match(text, /Alumni Gym/, "only the sophomore's chapel is drawn");
+    assert.doesNotMatch(text, /Fuller Hall|South Church|Junior Programming|Senior Session/,
+      "and none of another grade's blocks");
+  } finally {
+    w.close();
+  }
+});
+
+await test('a saved grade draws the grade-split day without asking', async () => {
+  const w = mountCardOnly();
+  try {
+    mountGradeCard(w, { graduationYear: w.HT.graduationYearFromGrade(11) });
+    assert.equal(w.document.querySelector('.grade-prompt'), null, 'nothing to ask');
+    const text = w.document.getElementById('root').textContent;
+    assert.match(text, /Fuller Hall/, "the junior's chapel is drawn");
+    assert.match(text, /Junior Programming/, 'and their own programming block');
+    assert.doesNotMatch(text, /Alumni Gym|South Church|Senior Session/, "no other grade's blocks");
+  } finally {
+    w.close();
+  }
+});
+
+await test('a day with no grade split never asks, even with no grade saved', async () => {
+  const w = mountCardOnly();
+  try {
+    const self = w.HT.normalizeFriend({
+      email: 'sam@x.org', name: 'Sam', grade: null, lunchWave: 1, timeFormat: '12h',
+      blockPrefs: w.HT.createEmptyPreferences(),
+    });
+    w.ScheduleCard.mount(w.document.getElementById('root'), {
+      self,
+      loading: false,
+      schedule: {
+        dateKey: w.HT.todayKey(), dayType: 'Green Day', details: null,
+        blocks: [{ id: 'b1', name: 'A Block', start: '08:25', end: '09:30' }],
+      },
+    });
+    assert.equal(w.document.querySelector('.grade-prompt'), null, 'a normal day needs no grade');
+    assert.match(w.document.getElementById('root').textContent, /A Block/);
+    assert.equal(w.HT.hasGradeSpecificBlocks([{ grades: [9] }]), true, 'and the helper agrees');
+  } finally {
+    w.close();
+  }
+});
+
 console.log(results.join('\n'));
 console.log(`\n${passed} passed, ${results.length - passed} failed`);
 process.exit(results.length - passed ? 1 : 0);

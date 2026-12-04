@@ -112,6 +112,27 @@
       .empty-action button:hover { background: #f1f5f2; border-color: #c6d2c2; }
       .empty-action .empty-action__logo { width: 18px; height: 18px; flex: none; display: block; border-radius: 5px; }
 
+      /*
+       * The grade question, asked on a day whose blocks are split by grade and
+       * whose viewer has not said which grade they are in. It stands where the
+       * status numbers would, and the four answers are the only tap targets
+       * until one is chosen. Same surface and border as the sign-in offer above
+       * so the card keeps one vocabulary for "pick something".
+       */
+      .grade-prompt { text-align: left; }
+      .grade-prompt h2 { margin: 0; }
+      .grade-prompt p { margin: 4px 0 0; }
+      .grade-prompt-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+      .grade-prompt-option {
+        flex: 1 1 calc(50% - 6px); min-width: 0;
+        padding: 8px 10px; border: 1px solid #dce2de; border-radius: 9px;
+        background: #fff; color: #2c3f29; font: inherit; font-size: 12px;
+        font-weight: 600; cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+      .grade-prompt-option:hover,
+      .grade-prompt-option:focus-visible { background: #f1f5f2; border-color: #c6d2c2; }
+
       /* The card's loading state. A signed-in browser gets its friends from the
          account, one request away, so the card starts as this shape instead of
          as "Get a life." -- a verdict it has not earned yet. */
@@ -188,11 +209,11 @@
       })();
     </script>
 
-    <script src="schedule-core.js?v=20260928h"></script>
+    <script src="schedule-core.js?v=20261204a"></script>
     <script src="account.js?v=20261126f"></script>
     <script src="schedule-friends.js?v=20260928h"></script>
     <script src="notices-core.js?v=20261126d"></script>
-    <script src="schedule-card.js?v=20261126s"></script>
+    <script src="schedule-card.js?v=20261204a"></script>
     <script src="toppings-resize.js?v=20260928h" defer></script>
     <script>
       (function () {
@@ -264,6 +285,14 @@
           },
           onOpenSettings: function () {
             window.open('settings.html', '_blank', 'noopener');
+          },
+          onGradeChosen: function (grade) {
+            // The card has already saved the grade in this browser. When there
+            // is an account, it also belongs on the profile so the other
+            // devices inherit the answer and stop asking.
+            if (A && typeof A.updateProfile === 'function') {
+              A.updateProfile({ grade: grade }).catch(function () { /* the local answer still applies */ });
+            }
           }
         });
 
