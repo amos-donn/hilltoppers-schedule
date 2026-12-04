@@ -363,10 +363,12 @@ await test('PATCH /api/me updates profile fields only', async () => {
   const r = await call(env, '/api/me', {
     method: 'PATCH',
     cookie: env.alice.cookie,
+    // A display name is not one of the editable fields: it is derived from the
+    // address, so this one is ignored rather than saved.
     body: { displayName: 'Alice A.', isPublic: true, autoGrant: false, grade: 11, timeFormat: '24h' },
   });
   assert.equal(r.status, 200);
-  assert.equal(r.body.displayName, 'Alice A.');
+  assert.equal(r.body.displayName, 'Alice', 'the name stays as derived from alice@x.org');
   assert.equal(r.body.isPublic, true);
   assert.equal(r.body.autoGrant, false);
   assert.equal(r.body.grade, 11);
@@ -388,7 +390,7 @@ await test('the directory lists public profiles only, without courses or email',
 await test('a private profile is reachable by its ID but never by name', async () => {
   const dirEnv = makeEnv();
   const seeker = await signIn(dirEnv, { sub: 'seeker', email: 'seeker@x.org', name: 'Seeker' });
-  const hidden = await signIn(dirEnv, { sub: 'hidden-one', email: 'hidden@x.org', name: 'Hidden One' });
+  const hidden = await signIn(dirEnv, { sub: 'hidden-one', email: 'hidden.one@x.org', name: 'Hidden One' });
   await call(dirEnv, '/api/me', { cookie: hidden, method: 'PATCH', body: { isPublic: false } });
   const hiddenMe = (await call(dirEnv, '/api/me', { cookie: hidden })).body;
 
@@ -414,7 +416,7 @@ await test('a private profile is reachable by its ID but never by name', async (
   }
 
   // A public profile still resolves by ID and by name, and still shows its name.
-  const open = await signIn(dirEnv, { sub: 'open-one', email: 'open@x.org', name: 'Open One' });
+  const open = await signIn(dirEnv, { sub: 'open-one', email: 'open.one@x.org', name: 'Open One' });
   await call(dirEnv, '/api/me', { cookie: open, method: 'PATCH', body: { isPublic: true } });
   const openMe = (await call(dirEnv, '/api/me', { cookie: open })).body;
   const byName = await call(dirEnv, '/api/directory?q=Open%20One', { cookie: seeker });
@@ -473,25 +475,27 @@ await test('only the owner can revoke their grant', async () => {
   assert.equal(r.status, 404, 'a non-owner must not be able to revoke');
 });
 
-await test('a notice names the person it is about, and reads through a rename', async () => {
+await test('a notice names the person by the name their address gives, which cannot be changed', async () => {
   // Bob asked Alice for her schedule; Alice accepted, then revoked. Bob's
   // notice list should name Alice rather than leaving the page to say
   // "Someone", and the name is resolved when the list is read.
   const notices = await call(env, '/api/notices', { cookie: env.bob.cookie });
   const received = notices.body.notices.find((n) => n.kind === 'access.revoked');
   assert.ok(received, 'the revocation notice is still there');
-  assert.equal(received.actorName, 'Alice A.', 'the notice carries the actor\'s display name');
+  assert.equal(received.actorName, 'Alice', 'the notice names the actor, from alice@x.org');
   assert.equal(received.actorProfileId, env.alice.profileId);
 
-  // Renaming does not need a backfill: old notices follow the new name.
-  await call(env, '/api/me', {
+  // A name is not something an account can set, so a rename attempt changes
+  // nothing and every notice keeps naming the same person.
+  const attempt = await call(env, '/api/me', {
     method: 'PATCH',
     cookie: env.alice.cookie,
     body: { displayName: 'Alice Renamed' },
   });
+  assert.equal(attempt.body.displayName, 'Alice', 'the patch did not rename the account');
   const after = await call(env, '/api/notices', { cookie: env.bob.cookie });
-  const renamed = after.body.notices.find((n) => n.kind === 'access.revoked');
-  assert.equal(renamed.actorName, 'Alice Renamed', 'the name is resolved at read time');
+  const unchanged = after.body.notices.find((n) => n.kind === 'access.revoked');
+  assert.equal(unchanged.actorName, 'Alice', 'and the notice names the same person');
 });
 
 await test('a single notice can be cleared without touching the others', async () => {
@@ -534,7 +538,7 @@ await test('auto-grant gives access immediately for a public profile', async () 
   await call(env, '/api/me', {
     method: 'PATCH',
     cookie: carol,
-    body: { displayName: 'Carol C.', isPublic: true, autoGrant: true },
+    body: { isPublic: true, autoGrant: true },
   });
   const me = await call(env, '/api/me', { cookie: carol });
 

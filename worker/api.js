@@ -761,10 +761,41 @@ async function hasLiveGrant(env, ownerAccountId, viewerAccountId) {
 // field by selecting a whole row.
 // ---------------------------------------------------------------------------
 
+/**
+ * The name a student is shown by, derived from their school address.
+ *
+ * Every Hilltoppers address is firstname.lastname, so a name is a fact about
+ * the address rather than something to choose: john.doe@... is John Doe. That
+ * makes the rule one function, applied wherever a name is read, and it is why
+ * no handler accepts a display name from a client - the settings page shows it
+ * read-only instead.
+ *
+ * A plus-tag is a delivery detail (`john.doe+clubs@`), so it is dropped rather
+ * than turning into a surname.
+ */
+function nameFromEmail(email) {
+  const local = String(email || '').split('@')[0].split('+')[0];
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+    .slice(0, 80);
+}
+
+/**
+ * An account's display name, always derived. Reading it this way means an
+ * account created before this rule, or one renamed while the field was still
+ * editable, is shown correctly without a migration.
+ */
+function displayNameOf(account) {
+  return nameFromEmail(account && account.email);
+}
+
 function publicSelf(row) {
   return {
     profileId: row.profile_id,
-    displayName: row.display_name || row.name || '',
+    displayName: displayNameOf(row),
     email: row.email,
     isPublic: Boolean(row.is_public),
     autoGrant: Boolean(row.auto_grant),
@@ -782,7 +813,7 @@ function publicSelf(row) {
 function publicDirectoryEntry(row) {
   return {
     profileId: row.profile_id,
-    displayName: row.display_name || row.name || '',
+    displayName: displayNameOf(row),
   };
 }
 
@@ -897,7 +928,7 @@ async function verifyFirebaseIdToken(idToken, projectId) {
   const email = normalizeEmail(claims.email);
   if (!email) return null;
 
-  return { uid: String(claims.sub), email, name: String(claims.name || '').trim() };
+  return { uid: String(claims.sub), email };
 }
 
 /** Find the account for a Firebase uid, through its blind index. */
@@ -929,7 +960,7 @@ async function handleFirebaseSignIn(request, env) {
 
   if (!account) {
     const profileId = await generateProfileId(env);
-    const name = claims.name || claims.email.split('@')[0];
+    const name = nameFromEmail(claims.email);
     // block_prefs and schedule_prefs are stored as the JSON strings the schema
     // declares, so safeJson keeps working on the decrypted value unchanged.
     const encrypted = await encryptedAccountValues(env, {
@@ -977,23 +1008,36 @@ async function handleFirebaseSignIn(request, env) {
       .run();
 
     account = await findAccountByFirebaseUid(env, claims.uid);
-  } else if (account.email !== claims.email) {
-    // A changed address must not change identity, which is why the account is
-    // keyed on the Firebase uid and only the display fields are updated.
-    const encrypted = await encryptedAccountValues(env, { ...account, email: claims.email });
-    await env.DB.prepare(
-      `UPDATE accounts SET email_enc = ?, email_bidx = ?, email = ?, updated_at = ?
-        WHERE id = ?`
-    )
-      .bind(
-        encrypted.email_enc,
-        encrypted.email_bidx,
+  } else {
+    // Two things are re-derived from the verified address on every sign-in.
+    // The address can change, and the name follows the address's convention, so
+    // an account created before that rule - or one named while the field was
+    // still editable - is put right the next time it signs in. Identity is
+    // untouched: the account is keyed on the Firebase uid.
+    const name = nameFromEmail(claims.email);
+    const sets = [];
+    const values = [];
+    if (account.email !== claims.email) {
+      sets.push('email_enc = ?', 'email_bidx = ?', 'email = ?');
+      values.push(
+        await encryptField(env, claims.email, accountAad(account.profile_id, 'email')),
+        await blindIndexFor(env, 'email', claims.email),
         legacyPlaceholderFor('email'),
-        ts,
-        account.id,
+      );
+    }
+    for (const field of ['name', 'display_name']) {
+      if (account[field] === name) continue;
+      sets.push(`${field}_enc = ?`);
+      values.push(await encryptField(env, name, accountAad(account.profile_id, field)));
+    }
+    if (sets.length) {
+      await env.DB.prepare(
+        `UPDATE accounts SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`
       )
-      .run();
-    account = { ...account, email: claims.email };
+        .bind(...values, ts, account.id)
+        .run();
+      account = { ...account, email: claims.email, name, display_name: name };
+    }
   }
 
   const token = randomToken(32);
@@ -1048,7 +1092,7 @@ async function handleSocialWeb(env) {
   return json({
     nodes: accounts.map((account) => ({
       profileId: account.profile_id,
-      displayName: account.is_public ? (account.display_name || account.name || '') : 'Anonymous',
+      displayName: account.is_public ? displayNameOf(account) : 'Anonymous',
       // A grade is part of who the person is, so the card that names them can
       // say it. Choosing "Anonymous" hides this the same way it hides the name.
       grade: account.is_public ? (Number(account.grade) || null) : null,
@@ -1134,9 +1178,9 @@ async function handleMe(request, env, account) {
     // not rewritten: this account arrived through currentAccount, so
     // repairAccount has already replaced them with placeholders.
     const next = {};
-    if (typeof body.displayName === 'string') {
-      next.display_name = body.displayName.trim().slice(0, 80);
-    }
+    // A display name is deliberately not part of this patch. It is derived from
+    // the school address (see nameFromEmail), so a body that carries one is
+    // ignored rather than rejected: an old cached settings page still sends it.
     if (typeof body.timeFormat === 'string') {
       next.time_format = body.timeFormat === '24h' ? '24h' : '12h';
     }
@@ -1220,7 +1264,7 @@ async function handleDirectory(request, env) {
   for (const row of rows || []) {
     const account = await decryptAccount(env, row);
     const profileId = account.profile_id;
-    const displayName = account.display_name || account.name || '';
+    const displayName = displayNameOf(account);
     const exactId = q && profileId.toLowerCase() === q;
     // Private profiles are reachable by their ID alone, never by name.
     if (!account.is_public && !exactId) continue;
@@ -1342,7 +1386,7 @@ function mapRequest(id, status, createdAt, account) {
     status,
     createdAt,
     profileId: account.profile_id,
-    displayName: account.display_name || account.name || '',
+    displayName: displayNameOf(account),
   };
 }
 
@@ -1433,7 +1477,7 @@ async function handleListGrants(env, account) {
         id: row.grant_id,
         since: row.created_at,
         profileId: other.profile_id,
-        displayName: other.display_name || other.name || '',
+        displayName: displayNameOf(other),
       });
     }
     return out;
@@ -1713,7 +1757,7 @@ async function handleListNotices(env, account) {
         seen: Boolean(row.seen_at),
         // Who did this, so the page can name them instead of saying "Someone".
         // Resolved at read time, so a name change is reflected on old notices.
-        actorName: actor ? actor.display_name || actor.name || '' : '',
+        actorName: actor ? displayNameOf(actor) : '',
         actorProfileId: payload.profileId || '',
       };
     }),
@@ -1752,7 +1796,7 @@ async function handleGetSchedule(env, account, profileId) {
 
   return json({
     profileId: owner.profile_id,
-    displayName: owner.display_name || owner.name || '',
+    displayName: displayNameOf(owner),
     timeFormat: owner.time_format,
     grade: owner.grade,
     lunchWave: owner.lunch_wave,

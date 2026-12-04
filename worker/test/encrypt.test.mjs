@@ -128,14 +128,17 @@ await test('the original columns hold placeholders, not the profile', async () =
 
 await test('profile updates are written as ciphertext too', async () => {
   const cookie = await signInAs('enc-carol', 'carol.enc@example.org', 'Carol Encrypted');
-  await callWith(env, '/api/me', {
+  const updated = await callWith(env, '/api/me', {
     cookie,
     method: 'PATCH',
     body: {
+      // A display name is not editable, so it is ignored; everything else here
+      // still has to be written as ciphertext.
       displayName: 'Carol Renamed', grade: 11, lunchWave: 2,
       blockPrefs: { A: { name: 'AP Biology' } }, isPublic: true,
     },
   });
+  assert.equal(updated.body.displayName, 'Carol Enc', 'the name stays derived from the address');
   const row = await rowFor('enc-carol');
   assert.ok(!dumpAccounts().includes('Carol Renamed'));
   assert.ok(!dumpAccounts().includes('AP Biology'));
@@ -251,10 +254,10 @@ await test('a legacy notice payload is migrated and still names its actor', asyn
 // ---------------------------------------------------------------------------
 
 await test('directory substring search still works on encrypted fields', async () => {
-  const cookie = await signInAs('enc-searcher', 'searcher@example.org', 'Searcher');
-  await callWith(env, '/api/me', {
-    cookie, method: 'PATCH', body: { isPublic: true, displayName: 'Wilhelmina Testperson' },
-  });
+  // The name is not something to set: it comes from the address, and the search
+  // below partly matches it.
+  const cookie = await signInAs('enc-searcher', 'wilhelmina.testperson@example.org', 'Wilhelmina Testperson');
+  await callWith(env, '/api/me', { cookie, method: 'PATCH', body: { isPublic: true } });
   db.prepare('UPDATE accounts SET is_public = 1 WHERE id = ?').run((await rowFor('old-erin')).id);
 
   // A partial handle, not a whole one: the case LIKE used to handle and that a

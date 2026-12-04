@@ -169,7 +169,7 @@
               <div class="class-settings__fields class-settings__fields--stacked">
                 <div class="class-settings__field">
                   <label for="display-name">Display name</label>
-                  <input type="text" id="display-name" maxlength="80" placeholder="Shown to other students" />
+                  <input type="text" id="display-name" readonly aria-describedby="display-name-hint" />
                 </div>
                 <div class="class-settings__field">
                   <label for="profile-id">Your profile ID</label>
@@ -186,6 +186,12 @@
                   </select>
                 </div>
               </div>
+              <p class="class-settings__hint" id="display-name-hint">
+                Your name comes from your Hilltoppers email address, so it is not
+                edited here: <code>john.doe@&hellip;</code> is shown as
+                <strong>John Doe</strong>. To change it, change the address on
+                your Hilltoppers account.
+              </p>
               <label class="class-settings__free-checkbox">
                 <input type="checkbox" id="auto-grant" />
                 <span>Approve requests automatically</span>
@@ -1177,7 +1183,6 @@
         var noticesPanel = document.getElementById('notices-panel');
         var dangerPanel = document.getElementById('danger-panel');
 
-        var nameSaveTimer = null;
         // Tracks which account's courses have already been adopted on this page
         // load. Without it, every profile update would re-run applyAccountPrefs,
         // which re-renders the class table and would steal focus mid-keystroke.
@@ -1487,15 +1492,10 @@
         // what signs the student in, so the field is read-only and this panel
         // just says where to change it.
 
-        displayName.addEventListener('input', function () {
-          // Debounced so a burst of typing is one request, not one per key.
-          if (nameSaveTimer) clearTimeout(nameSaveTimer);
-          nameSaveTimer = setTimeout(function () {
-            A.updateProfile({ displayName: displayName.value }).then(function (result) {
-              setAccountStatus(result.ok ? 'Saved.' : friendlyError(result), result.ok ? 'success' : 'error');
-            });
-          }, 600);
-        });
+        // The display name has no handler: it is derived from the school email
+        // address on the Worker, so the field is read-only and there is nothing
+        // to save. A page cached from before this change that still sent one is
+        // ignored there, not renamed.
 
         visibility.addEventListener('change', function () {
           A.updateProfile({ isPublic: visibility.value === 'public' }).then(function (result) {

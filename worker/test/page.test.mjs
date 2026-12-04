@@ -359,7 +359,7 @@ await test('the directory search renders public profiles', async () => {
   // whoever it signs in last, so restore the page's own session afterwards.
   const pageCookie = getCookieJar();
   const bobCookie = await signInAs('sub-page-bob', 'bob@example.org', 'Bob');
-  await window.HTAccount.updateProfile({ isPublic: true, displayName: 'Bob B.' });
+  await window.HTAccount.updateProfile({ isPublic: true });
   setCookieJar(pageCookie);
   await window.HTAccount.refresh();
   await settle();
@@ -370,7 +370,7 @@ await test('the directory search renders public profiles', async () => {
 
   const rows = $('directory-results').querySelectorAll('.class-settings__friend-row');
   assert.equal(rows.length, 1, 'the public profile matched');
-  assert.match(rows[0].textContent, /Bob B\./);
+  assert.match(rows[0].textContent, /Bob/);
   assert.ok(rows[0].querySelector('button'), 'and offers an action');
   // Keep Bob's cookie and profile id for the tests that follow.
   bob.cookie = bobCookie;
@@ -519,13 +519,13 @@ await test('a request notice offers Accept, and accepting grants access', async 
   // A private owner with auto-grant off produces a pending request, which the
   // notice should let them answer there rather than only under Friends.
   await signInAs('sub-page-owner-notice', 'owner.notice@example.org', 'Owner Notice');
-  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false, displayName: 'Owner Notice' });
+  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false });
   await window.HTAccount.refresh();
   const ownerProfileId = (await accountOf('sub-page-owner-notice')).profile_id;
 
   const daveCookie = await signInAs('sub-page-dave-notice', 'dave.notice@example.org', 'Dave Notice');
   await asOther(daveCookie, async () => {
-    await window.HTAccount.updateProfile({ displayName: 'Dave Notice' });
+    await window.HTAccount.refresh();
     const ask = await window.HTAccount.askForSchedule(ownerProfileId);
     assert.equal(ask.data.status, 'pending', 'the private owner is asked, not granted');
   });
@@ -565,13 +565,13 @@ await test('a pending request stays answerable after its notice is cleared', asy
   // pending with no Accept or Decline anywhere, which is the orphan this test
   // rules out: the request itself still produces a row.
   await signInAs('sub-page-sue-notice', 'sue.notice@example.org', 'Sue Notice');
-  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false, displayName: 'Sue Notice' });
+  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false });
   await window.HTAccount.refresh();
   const ownerProfileId = (await accountOf('sub-page-sue-notice')).profile_id;
 
   const timCookie = await signInAs('sub-page-tim-notice', 'tim.notice@example.org', 'Tim Notice');
   await asOther(timCookie, async () => {
-    await window.HTAccount.updateProfile({ displayName: 'Tim Notice' });
+    await window.HTAccount.refresh();
     await window.HTAccount.askForSchedule(ownerProfileId);
   });
 
@@ -621,7 +621,7 @@ await test('a sent request can be stopped from the Notices tab', async () => {
   // asking: the request is withdrawn, so it is no longer pending for either
   // side and the row leaves the list.
   await signInAs('sub-page-stop-owner', 'stop.owner@example.org', 'Stop Owner');
-  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false, displayName: 'Stop Owner' });
+  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false });
   await window.HTAccount.refresh();
   const owner = await accountOf('sub-page-stop-owner');
 
@@ -670,13 +670,13 @@ await test('a stale cached account.js does not leave Clear a silent no-op', asyn
   await signInAs('sub-stale-owner-page', 'stale.owner@example.org', 'Stale Owner');
   await window.HTAccount.refresh();
   await settle();
-  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false, displayName: 'Stale Owner' });
+  await window.HTAccount.updateProfile({ isPublic: false, autoGrant: false });
   await window.HTAccount.refresh();
   const ownerProfileId = (await accountOf('sub-stale-owner-page')).profile_id;
 
   const daveCookie = await signInAs('sub-stale-dave-page', 'stale.dave@example.org', 'Stale Dave');
   await asOther(daveCookie, async () => {
-    await window.HTAccount.updateProfile({ displayName: 'Stale Dave' });
+    await window.HTAccount.refresh();
     await window.HTAccount.askForSchedule(ownerProfileId);
   });
 
@@ -1581,7 +1581,7 @@ await test('typing a course name does not lose focus to a re-render', async () =
 
 await test('the course and lunch still reach the card after a page-level update', async () => {
   // A profile update must not wipe the courses the page is holding.
-  await window.HTAccount.updateProfile({ displayName: 'Frank F.' });
+  await window.HTAccount.updateProfile({ isPublic: true });
   await settle();
   const stored = JSON.parse((await accountOf('sub-page-frank')).block_prefs);
   const names = Object.values(stored).map((b) => b.name);

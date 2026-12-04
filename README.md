@@ -18,7 +18,8 @@ Two pages:
   Friends, Notices, and Social web — with one section shown at a time instead of
   one long scroll. Each tab is in the URL (`settings.html#friends`), so a refresh returns
   to it and Back steps between them. **Account** holds everything about you and
-  your own schedule: signing in, your display name, profile ID and visibility,
+  your own schedule: signing in, your name (taken from your school email
+  address, never edited here), profile ID and visibility,
   then time format, grade level, lunch, and your A–E courses with their
   alternating / free options, and finally the option to delete your account.
   **Friends** lists the schedules shown on the card and who can see yours.
