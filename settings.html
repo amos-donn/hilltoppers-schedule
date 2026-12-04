@@ -13,7 +13,7 @@
     <!-- The Hilltoppers dashboard shell: sidebar tabs, the sage palette,
          and the custom dropdowns. Loaded after classSettings.css, which it
          restyles. -->
-    <link rel="stylesheet" href="dashboard.css?v=20261126f" />
+    <link rel="stylesheet" href="dashboard.css?v=20261204a" />
   </head>
   <!-- The page starts as a skeleton and is told which state it is in once the
        session check answers. Without this class it would paint "not signed in"
@@ -108,9 +108,6 @@
               <button type="submit" aria-label="Close">&times;</button>
             </form>
             <h2 id="signin-dialog-title">Sign in with Hilltoppers</h2>
-            <p class="class-settings__hint">
-              Use the same email and password as the Hilltoppers extension.
-            </p>
 
             <form id="signin-form" class="class-settings__signin-grid" novalidate>
               <div class="class-settings__field-block">
@@ -155,29 +152,16 @@
                 <h3>Signed in</h3>
                 <p class="class-settings__account-status class-settings__account-status--success" id="account-status">Signed in.</p>
               </div>
-              <div class="class-settings__field-block">
-                <label for="account-email">Email</label>
-                <div class="class-settings__email-actions">
-                  <input type="email" id="account-email" readonly aria-describedby="email-hint" />
-                </div>
+              <div class="class-settings__identity">
+                <p class="class-settings__identity-name" id="display-name"></p>
+                <p class="class-settings__identity-meta">
+                  <span id="profile-id"></span>
+                  <span class="class-settings__identity-dot" aria-hidden="true">&middot;</span>
+                  <span id="account-email"></span>
+                  <button type="button" class="tertiary class-settings__identity-copy" id="copy-profile-id" aria-label="Copy profile ID">Copy</button>
+                </p>
               </div>
-              <p class="class-settings__hint" id="email-hint">
-                This is the address on your Hilltoppers account, and it is what
-                signs you in. Change it in Hilltoppers, then sign in here with
-                the new address.
-              </p>
               <div class="class-settings__fields class-settings__fields--stacked">
-                <div class="class-settings__field">
-                  <label for="display-name">Display name</label>
-                  <input type="text" id="display-name" readonly aria-describedby="display-name-hint" />
-                </div>
-                <div class="class-settings__field">
-                  <label for="profile-id">Your profile ID</label>
-                  <div class="class-settings__email-actions">
-                    <input type="text" id="profile-id" readonly />
-                    <button type="button" class="secondary" id="copy-profile-id">Copy</button>
-                  </div>
-                </div>
                 <div class="class-settings__field">
                   <label for="visibility">Visibility</label>
                   <select id="visibility">
@@ -186,12 +170,6 @@
                   </select>
                 </div>
               </div>
-              <p class="class-settings__hint" id="display-name-hint">
-                Your name comes from your Hilltoppers email address, so it is not
-                edited here: <code>john.doe@&hellip;</code> is shown as
-                <strong>John Doe</strong>. To change it, change the address on
-                your Hilltoppers account.
-              </p>
               <label class="class-settings__free-checkbox">
                 <input type="checkbox" id="auto-grant" />
                 <span>Approve requests automatically</span>
@@ -200,12 +178,6 @@
                 <input type="checkbox" id="auto-grant-grade" />
                 <span>Only people in my grade</span>
               </label>
-              <p class="class-settings__hint">
-                Off by default, so each request waits for you to decide. Turn it
-                on and a request from anyone who can find your profile is granted
-                straight away. Either way, you can revoke anyone's access
-                afterwards.
-              </p>
               <div class="class-settings__share-actions">
                 <button type="button" class="secondary" id="tour-replay">Replay the tour</button>
               </div>
@@ -245,10 +217,6 @@
 
         <section class="class-settings__panel" id="classes-panel">
           <h2>Classes</h2>
-          <p class="class-settings__hint class-settings__hint--intro">
-            Your A&ndash;E courses. Turn on Alternating for classes that switch
-            between Green and White days, or Free for a free block.
-          </p>
           <div class="class-settings__table" role="table" aria-label="Class block preferences">
             <div class="class-settings__table-row class-settings__table-row--header" role="row">
               <div role="columnheader">Block</div>
@@ -1173,7 +1141,7 @@
         var noticesPendingBadge = document.getElementById('notices-pending-badge');
         var noticesSeenButton = document.getElementById('notices-seen');
         var displayName = document.getElementById('display-name');
-        var profileIdInput = document.getElementById('profile-id');
+        var profileIdText = document.getElementById('profile-id');
         var visibility = document.getElementById('visibility');
         var autoGrant = document.getElementById('auto-grant');
         var autoGrantGradeRow = document.getElementById('auto-grant-grade-row');
@@ -1218,13 +1186,12 @@
           noticesPanel.hidden = false;
           dangerPanel.hidden = false;
 
-          // The address belongs to Hilltoppers, so it is shown but never edited
-          // here. It is the field's only writer.
-          accountEmail.value = me.email;
-          profileIdInput.value = me.profileId;
-          if (document.activeElement !== displayName) {
-            displayName.value = me.displayName || '';
-          }
+          // The name, profile ID and address are read-only facts about the
+          // account, so they are written as text, not into fields someone could
+          // try to type in.
+          accountEmail.textContent = me.email;
+          profileIdText.textContent = me.profileId;
+          displayName.textContent = me.displayName || '';
           visibility.value = me.isPublic ? 'public' : 'private';
           autoGrant.checked = me.autoGrant === true;
           autoGrantGrade.checked = me.autoGrantGradeOnly === true;
@@ -1475,15 +1442,16 @@
         });
 
         document.getElementById('copy-profile-id').addEventListener('click', function () {
-          profileIdInput.select();
+          var id = profileIdText.textContent;
+          if (!id) return;
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(profileIdInput.value).then(function () {
+            navigator.clipboard.writeText(id).then(function () {
               setAccountStatus('Profile ID copied.', 'success');
             }).catch(function () {
-              setAccountStatus('Copy was blocked \u2014 the ID is selected, press Ctrl/Cmd+C.', 'warning');
+              setAccountStatus('Copy was blocked \u2014 select the ID and copy it.', 'warning');
             });
           } else {
-            setAccountStatus('The ID is selected \u2014 press Ctrl/Cmd+C to copy.', 'warning');
+            setAccountStatus('Select the ID to copy it.', 'warning');
           }
         });
 

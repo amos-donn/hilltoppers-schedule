@@ -662,6 +662,58 @@ body, html {
 .dashboard select:disabled { opacity: 0.6; cursor: default; }
 .dashboard select option { background: #ffffff; color: var(--text); }
 
+/* Visibility keeps the page's own dropdown treatment - the chevron and the
+   rounded field - but in the blue and grey of a system control rather than the
+   sage the other selects share. */
+.dashboard #visibility {
+  border-color: #c9d2dd;
+  background-color: #eef1f5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 256 256' fill='%231d5fa8'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+  color: #1d5fa8;
+}
+
+.dashboard #visibility:hover { background-color: #e4e9f0; border-color: #b3c0cf; }
+.dashboard #visibility option { background: #ffffff; color: #1f2937; }
+
+/* --- the account's identity --------------------------------------------- */
+
+/* The name, profile ID and address are facts about the account, not fields to
+   fill in: the name is the card's heading and the two handles read beneath it
+   in small type. */
+.class-settings__identity { display: grid; gap: 4px; }
+
+.class-settings__identity-name {
+  margin: 0;
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.class-settings__identity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.class-settings__identity-dot { color: var(--border); }
+
+/* The Copy button belongs to the ID beside it, so it reads as part of the line
+   rather than as a control with a box of its own. */
+.class-settings__identity-copy {
+  min-height: 0;
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
 /* --- Sign-in form ------------------------------------------------------ */
 
 /* The sign-in form's buttons use the page's own .primary / .secondary, which
@@ -1307,6 +1359,17 @@ body.social-web-open .dashboard { height: 100dvh; }
   }
   .dashboard select:hover { background-color: #26312a; border-color: #38463b; }
   .dashboard select option { background: #18201b; color: var(--text); }
+
+  /* Visibility stays blue and grey, lifted so it reads on the dark surface. */
+  .dashboard #visibility {
+    border-color: #33404d;
+    background-color: #222a33;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 256 256' fill='%238ec2f8'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
+    color: #8ec2f8;
+  }
+
+  .dashboard #visibility:hover { background-color: #28323c; border-color: #3d4b59; }
+  .dashboard #visibility option { background: #18201b; color: var(--text); }
   .dashboard input[type='text'],
   .dashboard input[type='email'],
   .dashboard input[type='password'] { background: var(--surface-muted); color: var(--text); }

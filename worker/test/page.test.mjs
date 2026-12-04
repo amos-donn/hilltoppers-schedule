@@ -225,9 +225,10 @@ await test('signing in reveals every account section', async () => {
   assert.equal($('topbar-auth').hidden, false, 'the sidebar now offers sign-out');
   assert.equal($('notices-panel').hidden, false);
   assert.equal($('danger-panel').hidden, false);
-  assert.match($('profile-id').value, /^[a-z]+-[a-z]+-\d{4}$/, 'a profile ID is shown');
-  assert.equal($('account-email').value, 'alice@example.org', 'the email is shown');
-  assert.equal($('account-email').readOnly, true, 'but is not editable here: it belongs to Hilltoppers');
+  // Identity is text, not a box: there is nothing here to type in.
+  assert.equal($('display-name').textContent, 'Alice', 'the name is the address-derived one');
+  assert.match($('profile-id').textContent, /^[a-z]+-[a-z]+-\d{4}$/, 'a profile ID is shown');
+  assert.equal($('account-email').textContent, 'alice@example.org', 'the email is shown');
   assert.equal($('visibility').value, 'public', 'new accounts default to public');
   assert.equal($('auto-grant').checked, false, 'auto-grant defaults off');
 });
@@ -726,13 +727,16 @@ await test('the account page is built from cards, like every other tab', async (
   assert.ok($('auth-status'), 'and the account card carries its own status line');
 });
 
-await test('account labels sit above their fields, not beside them', async () => {
-  // The identity fields were laid out in two columns (label | control), which
-  // read as one row of boxes. They are now a single stacked column.
+await test('identity is text, and the one field there is labelled above its control', async () => {
+  // The name, profile ID and address cannot be edited, so they read as the
+  // card's identity block instead of as disabled inputs. Visibility is the only
+  // labelled control, still stacked above its select.
+  const identity = $('account-signed-in').querySelector('.class-settings__identity');
+  assert.ok(identity, 'the identity block is there');
+  assert.equal(identity.querySelector('input'), null, 'with no input box for a name, ID or address');
   const stacked = $('account-signed-in').querySelector('.class-settings__fields--stacked');
-  assert.ok(stacked, 'the identity fields use the stacked layout');
   const labels = [...stacked.querySelectorAll('label')].map((l) => l.textContent.trim());
-  assert.deepEqual(labels, ['Display name', 'Your profile ID', 'Visibility']);
+  assert.deepEqual(labels, ['Visibility']);
 });
 
 await test('selecting a tab shows its panel and updates the title', async () => {
