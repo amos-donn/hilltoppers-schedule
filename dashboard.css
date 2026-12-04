@@ -693,18 +693,11 @@ body, html {
 .dashboard select:disabled { opacity: 0.6; cursor: default; }
 .dashboard select option { background: #ffffff; color: var(--text); }
 
-/* Visibility keeps the page's own dropdown treatment - the chevron and the
-   rounded field - but in the blue and grey of a system control rather than the
-   sage the other selects share. */
-.dashboard #visibility {
-  border-color: #c9d2dd;
-  background-color: #eef1f5;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 256 256' fill='%231d5fa8'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
-  color: #1d5fa8;
-}
-
-.dashboard #visibility:hover { background-color: #e4e9f0; border-color: #b3c0cf; }
-.dashboard #visibility option { background: #ffffff; color: #1f2937; }
+/* The Visibility control matches every other select - the page's own chevron
+   and field. It is the list it opens that is blue and grey: each option sits on
+   a grey row with blue type, and the one in force is picked out. */
+#visibility option { background: #eef1f5; color: #1d5fa8; }
+#visibility option:checked { background: #dbe6f3; color: #124a86; font-weight: 600; }
 
 /* --- the account's identity --------------------------------------------- */
 
@@ -1391,16 +1384,9 @@ body.social-web-open .dashboard { height: 100dvh; }
   .dashboard select:hover { background-color: #26312a; border-color: #38463b; }
   .dashboard select option { background: #18201b; color: var(--text); }
 
-  /* Visibility stays blue and grey, lifted so it reads on the dark surface. */
-  .dashboard #visibility {
-    border-color: #33404d;
-    background-color: #222a33;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 256 256' fill='%238ec2f8'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
-    color: #8ec2f8;
-  }
-
-  .dashboard #visibility:hover { background-color: #28323c; border-color: #3d4b59; }
-  .dashboard #visibility option { background: #18201b; color: var(--text); }
+  /* The Visibility list keeps its blue and grey in the dark, lifted to read. */
+  #visibility option { background: #222a33; color: #8ec2f8; }
+  #visibility option:checked { background: #2b3947; color: #bcd9fb; }
   .dashboard input[type='text'],
   .dashboard input[type='email'],
   .dashboard input[type='password'] { background: var(--surface-muted); color: var(--text); }
