@@ -199,7 +199,16 @@ still-necessary control.
 
 Either way works; they produce the same Worker.
 
-**Paste it (current method)**
+**Push to main (current method)**
+
+The repository is connected to Cloudflare's Git integration, so a push to
+`main` builds it and deploys `worker/api.js` using `wrangler.toml`. There is no
+build step for the Worker itself: it is plain ES module JavaScript using only
+Web APIs, and its name, entrypoint and `DB` binding come from `wrangler.toml`.
+Bindings and secrets already on the Worker - the D1 database and `DATA_KEY` -
+are kept by the deploy.
+
+**Paste it**
 
 1. Worker → **Edit code**.
 2. Delete whatever is in the editor, paste the entire contents of
