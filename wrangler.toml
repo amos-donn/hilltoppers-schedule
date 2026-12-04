@@ -12,6 +12,12 @@
 #   npx wrangler deploy
 #   npx wrangler d1 execute hilltoppers-schedule --remote --file=worker/migration-encrypt-fields.sql
 
+# This must equal the Worker the repository is connected to in the dashboard.
+# Workers Builds looks the named Worker up through the API and compares its tag
+# before deploying, so a config name and a dashboard Worker that disagree fail
+# the deploy with "The Worker name could not be validated against what is
+# expected by the build system." The dashboard Worker here is
+# hilltoppers-schedule-friends, the one the pages call.
 name = "hilltoppers-schedule-friends"
 main = "worker/api.js"
 
