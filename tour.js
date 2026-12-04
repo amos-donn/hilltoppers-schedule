@@ -49,7 +49,7 @@
     {
       id: 'visibility',
       tab: 'account',
-      target: 'visibility',
+      target: 'visibility-dropdown',
       signedInOnly: true,
       title: 'Visibility',
       body: 'Public means anyone can search your name and find your ID. Private means only people you give your ID to can reach you. Either way you stay in charge.',

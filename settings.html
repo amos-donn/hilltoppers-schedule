@@ -13,7 +13,7 @@
     <!-- The Hilltoppers dashboard shell: sidebar tabs, the sage palette,
          and the custom dropdowns. Loaded after classSettings.css, which it
          restyles. -->
-    <link rel="stylesheet" href="dashboard.css?v=20261204d" />
+    <link rel="stylesheet" href="dashboard.css?v=20261204e" />
   </head>
   <!-- The page starts as a skeleton and is told which state it is in once the
        session check answers. Without this class it would paint "not signed in"
@@ -175,11 +175,25 @@
               </div>
               <div class="class-settings__fields class-settings__fields--stacked">
                 <div class="class-settings__field">
-                  <label for="visibility">Visibility</label>
-                  <select id="visibility">
-                    <option value="private">Private &mdash; only people I give my ID to</option>
-                    <option value="public" selected>Public &mdash; discoverable by search (default)</option>
-                  </select>
+                  <label for="visibility-button" id="visibility-label">Visibility</label>
+                  <!-- A list this page draws, in the same form as the Friends
+                       search list, rather than the browser's own menu. The
+                       hidden input is still the value, so saving and rendering
+                       read one place. -->
+                  <div class="class-settings__dropdown" id="visibility-dropdown">
+                    <button type="button" class="class-settings__dropdown-button" id="visibility-button"
+                            aria-haspopup="listbox" aria-expanded="false" aria-controls="visibility-list"
+                            aria-labelledby="visibility-label">
+                      <span id="visibility-button-text">Public &mdash; discoverable by search (default)</span>
+                      <svg class="class-settings__dropdown-chevron" viewBox="0 0 256 256" aria-hidden="true"><path d="M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z"/></svg>
+                    </button>
+                    <ul class="class-settings__dropdown-list" id="visibility-list" role="listbox"
+                        aria-labelledby="visibility-label" hidden>
+                      <li class="class-settings__dropdown-option" role="option" tabindex="-1" data-value="public" aria-selected="true">Public &mdash; discoverable by search (default)</li>
+                      <li class="class-settings__dropdown-option" role="option" tabindex="-1" data-value="private" aria-selected="false">Private &mdash; only people I give my ID to</li>
+                    </ul>
+                    <input type="hidden" id="visibility" value="public" />
+                  </div>
                 </div>
               </div>
               <label class="class-settings__free-checkbox">
@@ -1155,6 +1169,10 @@
         var displayName = document.getElementById('display-name');
         var profileIdText = document.getElementById('profile-id');
         var visibility = document.getElementById('visibility');
+        var visibilityDropdown = document.getElementById('visibility-dropdown');
+        var visibilityButton = document.getElementById('visibility-button');
+        var visibilityButtonText = document.getElementById('visibility-button-text');
+        var visibilityList = document.getElementById('visibility-list');
         var autoGrant = document.getElementById('auto-grant');
         var autoGrantGradeRow = document.getElementById('auto-grant-grade-row');
         var autoGrantGrade = document.getElementById('auto-grant-grade');
@@ -1205,6 +1223,7 @@
           profileIdText.textContent = me.profileId;
           displayName.textContent = me.displayName || '';
           visibility.value = me.isPublic ? 'public' : 'private';
+          renderVisibility();
           autoGrant.checked = me.autoGrant === true;
           autoGrantGrade.checked = me.autoGrantGradeOnly === true;
           // The grade switch narrows automatic approval, so it is only offered
@@ -1284,6 +1303,86 @@
           // there at all, rather than an empty gap under the identity.
           accountStatus.hidden = !message;
         }
+
+        // --- Visibility: a dropdown this page draws ------------------------
+        // The browser's own menu could not carry the page's shape or colours, so
+        // this is a list of options under a button, like the Friends search
+        // list. #visibility stays the value, which is what the save and the
+        // account render already read.
+        function visibilityOptions() {
+          return Array.prototype.slice.call(visibilityList.querySelectorAll('[role="option"]'));
+        }
+
+        function renderVisibility() {
+          var value = visibility.value === 'private' ? 'private' : 'public';
+          visibilityOptions().forEach(function (option) {
+            var selected = option.getAttribute('data-value') === value;
+            option.setAttribute('aria-selected', selected ? 'true' : 'false');
+            if (selected) visibilityButtonText.textContent = option.textContent.trim();
+          });
+        }
+
+        function setVisibilityListOpen(open) {
+          visibilityList.hidden = !open;
+          visibilityButton.setAttribute('aria-expanded', open ? 'true' : 'false');
+        }
+
+        function chooseVisibility(value) {
+          visibility.value = value;
+          renderVisibility();
+          setVisibilityListOpen(false);
+          visibilityButton.focus();
+          // The save path listens for this, so choosing here is the same event
+          // the select used to emit.
+          visibility.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        visibilityButton.addEventListener('click', function () {
+          setVisibilityListOpen(visibilityList.hidden);
+        });
+
+        visibilityButton.addEventListener('keydown', function (event) {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setVisibilityListOpen(true);
+            var current = visibilityList.querySelector('[aria-selected="true"]') || visibilityOptions()[0];
+            if (current) current.focus();
+          } else if (event.key === 'Escape') {
+            setVisibilityListOpen(false);
+          }
+        });
+
+        visibilityList.addEventListener('click', function (event) {
+          var option = event.target.closest('[role="option"]');
+          if (option) chooseVisibility(option.getAttribute('data-value'));
+        });
+
+        visibilityList.addEventListener('keydown', function (event) {
+          var options = visibilityOptions();
+          var index = options.indexOf(document.activeElement);
+          var step = event.key === 'ArrowDown' ? 1 : -1;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            options[(index + step + options.length) % options.length].focus();
+          } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            if (index >= 0) chooseVisibility(options[index].getAttribute('data-value'));
+          } else if (event.key === 'Escape' || event.key === 'Tab') {
+            setVisibilityListOpen(false);
+            if (event.key === 'Escape') visibilityButton.focus();
+          }
+        });
+
+        // A click anywhere else closes the list, the way a menu should.
+        document.addEventListener('click', function (event) {
+          if (visibilityList.hidden) return;
+          if (!visibilityDropdown.contains(event.target)) setVisibilityListOpen(false);
+        });
+
+        // Keep the button's label in step with the value when something other
+        // than a click sets it, which is what the account render does.
+        visibility.addEventListener('change', renderVisibility);
+        renderVisibility();
 
         // --- sign in with Hilltoppers Auth --------------------------------
         // The password never reaches our Worker. auth.js signs in against

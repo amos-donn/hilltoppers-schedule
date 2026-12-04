@@ -305,9 +305,30 @@ await test('auth.js exposes every method the page and account.js call', async ()
   assert.match(w.HTAuth.CONFIG.appId, /:web:/, 'the web appId, not the iOS one');
 });
 
-await test('the visibility toggle writes through to the account', async () => {
-  $('visibility').value = 'public';
-  $('visibility').dispatchEvent(new window.Event('change'));
+await test('the visibility dropdown opens, chooses and writes through to the account', async () => {
+  // The control is the page's own list, not a select, so the click path is what
+  // has to reach the account: open it, pick a row, and the value and the save
+  // both follow.
+  const button = $('visibility-button');
+  const list = $('visibility-list');
+  const option = (value) => list.querySelector(`[data-value="${value}"]`);
+
+  assert.equal(list.hidden, true, 'the list starts closed');
+  button.dispatchEvent(new window.Event('click'));
+  assert.equal(list.hidden, false, 'clicking the button opens the list');
+  assert.equal(button.getAttribute('aria-expanded'), 'true', 'and says it is open');
+
+  option('private').dispatchEvent(new window.Event('click', { bubbles: true }));
+  await settle();
+  assert.equal($('visibility').value, 'private', 'choosing a row sets the value');
+  assert.equal(list.hidden, true, 'and closes the list');
+  assert.equal(option('private').getAttribute('aria-selected'), 'true', 'the row is marked chosen');
+  assert.match($('visibility-button-text').textContent, /^Private/, 'and the button shows the choice');
+  assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 0, 'the choice reached the account');
+
+  // Back to public, which is where the tests around this one expect Alice.
+  button.click();
+  option('public').dispatchEvent(new window.Event('click', { bubbles: true }));
   await settle();
   assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 1);
 });

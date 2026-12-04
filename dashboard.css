@@ -693,11 +693,76 @@ body, html {
 .dashboard select:disabled { opacity: 0.6; cursor: default; }
 .dashboard select option { background: #ffffff; color: var(--text); }
 
-/* The Visibility control matches every other select - the page's own chevron
-   and field. It is the list it opens that is blue and grey: each option sits on
-   a grey row with blue type, and the one in force is picked out. */
-#visibility option { background: #eef1f5; color: #1d5fa8; }
-#visibility option:checked { background: #dbe6f3; color: #124a86; font-weight: 600; }
+/* --- the Visibility dropdown -------------------------------------------- */
+
+/* A list this page draws, in the same form as the Friends search list: a white
+   panel with its own border, shadow and rounded rows, rather than the browser's
+   native menu. Its rows carry the blue and grey the control was asked for. */
+.class-settings__dropdown { position: relative; max-width: 320px; }
+
+.dashboard .class-settings__dropdown-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.dashboard .class-settings__dropdown-button:hover { background: #e6ebdf; border-color: #c6d2c2; }
+
+.class-settings__dropdown-chevron {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: #6b7a6e;
+  transition: transform 0.15s ease;
+}
+
+.class-settings__dropdown-button[aria-expanded='true'] .class-settings__dropdown-chevron {
+  transform: rotate(180deg);
+}
+
+.class-settings__dropdown-list {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  margin: 6px 0 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid #d8e0d0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 20px 44px rgba(24, 38, 22, 0.18);
+}
+
+.class-settings__dropdown-option {
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: #1d5fa8;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.class-settings__dropdown-option:hover,
+.class-settings__dropdown-option:focus-visible { background: #eef1f5; outline: none; }
+
+.class-settings__dropdown-option[aria-selected='true'] {
+  background: #eef1f5;
+  color: #124a86;
+  font-weight: 600;
+}
 
 /* --- the account's identity --------------------------------------------- */
 
@@ -1384,9 +1449,15 @@ body.social-web-open .dashboard { height: 100dvh; }
   .dashboard select:hover { background-color: #26312a; border-color: #38463b; }
   .dashboard select option { background: #18201b; color: var(--text); }
 
-  /* The Visibility list keeps its blue and grey in the dark, lifted to read. */
-  #visibility option { background: #222a33; color: #8ec2f8; }
-  #visibility option:checked { background: #2b3947; color: #bcd9fb; }
+  /* The Visibility list: a dark panel, its rows blue on grey as in the light. */
+  .dashboard .class-settings__dropdown-button { border-color: var(--border); background: var(--surface-muted); color: var(--text); }
+  .dashboard .class-settings__dropdown-button:hover { background: #26312a; border-color: #38463b; }
+  .class-settings__dropdown-chevron { fill: #98a89d; }
+  .class-settings__dropdown-list { border-color: #2f3b32; background: #1b2420; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45); }
+  .class-settings__dropdown-option { color: #8ec2f8; }
+  .class-settings__dropdown-option:hover,
+  .class-settings__dropdown-option:focus-visible { background: #222a33; }
+  .class-settings__dropdown-option[aria-selected='true'] { background: #222a33; color: #bcd9fb; }
   .dashboard input[type='text'],
   .dashboard input[type='email'],
   .dashboard input[type='password'] { background: var(--surface-muted); color: var(--text); }
