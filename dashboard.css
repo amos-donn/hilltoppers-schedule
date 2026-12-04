@@ -116,8 +116,39 @@ body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 1
 body.is-booting .account-skeleton { display: block; }
 body.is-booting #topbar-text { display: none; }
 
-/* The Account panel's card: centred bars the size of the fields they stand in. */
-#account-loading .skeleton { max-width: 420px; margin: 10px auto; }
+/* The Account card waits on one request, so its skeleton is the card itself:
+   the identity block, the visibility field, the auto-grant row and the tour
+   button, in the card's grid and left-aligned where each one will land. Centred
+   bars of no particular height only said "something is coming"; these say what. */
+.class-settings__loading { display: grid; gap: 16px; }
+.class-settings__loading .skeleton { margin: 0; }
+
+.class-settings__loading-identity { display: grid; gap: 6px; }
+.class-settings__loading-identity .skeleton--name {
+  width: min(300px, 55%);
+  height: 26px;
+  border-radius: 8px;
+}
+.class-settings__loading-identity .skeleton--meta { width: min(230px, 42%); height: 14px; }
+
+/* A field is its label above the control's own footprint, so the select the
+   page is about to draw lands in the same place. */
+.class-settings__loading-field { display: grid; gap: 6px; justify-items: start; }
+.class-settings__loading-field .skeleton--label { width: 70px; height: 14px; }
+.class-settings__loading-field .skeleton--control {
+  width: 320px;
+  max-width: 100%;
+  height: 38px;
+  border-radius: 9px;
+}
+
+/* A checkbox and its label, at the row's height. */
+.class-settings__loading-toggle { display: flex; align-items: center; gap: 10px; }
+.class-settings__loading-toggle .skeleton--box { width: 18px; height: 18px; border-radius: 5px; }
+.class-settings__loading-toggle .skeleton--toggle { width: 188px; height: 14px; }
+
+/* The Replay the tour button, at the button's own size. */
+.class-settings__loading .skeleton--button { width: 128px; height: 36px; border-radius: 9px; }
 
 /* The map's status is a pill once there is something to say; until then it is
    the pill's own shape, waiting. */

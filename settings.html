@@ -13,7 +13,7 @@
     <!-- The Hilltoppers dashboard shell: sidebar tabs, the sage palette,
          and the custom dropdowns. Loaded after classSettings.css, which it
          restyles. -->
-    <link rel="stylesheet" href="dashboard.css?v=20261204a" />
+    <link rel="stylesheet" href="dashboard.css?v=20261204c" />
   </head>
   <!-- The page starts as a skeleton and is told which state it is in once the
        session check answers. Without this class it would paint "not signed in"
@@ -81,12 +81,23 @@
 
         <section class="dashboard__panel" id="panel-account" role="tabpanel" aria-labelledby="tab-account-btn" tabindex="-1">
         <section class="class-settings__panel" id="account-panel">
+          <!-- The signed-in card, in the shape it will take: the header, the
+               identity block, the visibility field, the auto-grant row and the
+               tour button, in the card's own grid and where each will land. -->
           <div class="class-settings__loading" id="account-loading">
-            <span class="skeleton skeleton--line skeleton--w40"></span>
-            <span class="skeleton skeleton--line skeleton--w65"></span>
-            <span class="skeleton skeleton--block"></span>
-            <span class="skeleton skeleton--line skeleton--w55"></span>
-            <span class="skeleton skeleton--line skeleton--w35"></span>
+            <div class="class-settings__loading-identity">
+              <span class="skeleton skeleton--line skeleton--name"></span>
+              <span class="skeleton skeleton--line skeleton--meta"></span>
+            </div>
+            <div class="class-settings__loading-field">
+              <span class="skeleton skeleton--line skeleton--label"></span>
+              <span class="skeleton skeleton--control"></span>
+            </div>
+            <div class="class-settings__loading-toggle">
+              <span class="skeleton skeleton--box"></span>
+              <span class="skeleton skeleton--line skeleton--toggle"></span>
+            </div>
+            <span class="skeleton skeleton--button"></span>
             <span class="visually-hidden">Checking sign-in</span>
           </div>
           <p class="class-settings__account-status class-settings__account-status--success" id="auth-status" hidden></p>
@@ -148,10 +159,11 @@
 
           <div id="account-signed-in" hidden>
             <div class="class-settings__account-card">
-              <div class="class-settings__account-header">
-                <h3>Signed in</h3>
-                <p class="class-settings__account-status class-settings__account-status--success" id="account-status">Signed in.</p>
-              </div>
+              <!-- There is no heading and no "Signed in." echo: being on this
+                   card is the signed-in state. This line exists only for what
+                   the page has to report (a save, a copy, an error), so it
+                   starts empty and hidden. -->
+              <p class="class-settings__account-status class-settings__account-status--success" id="account-status" hidden></p>
               <div class="class-settings__identity">
                 <p class="class-settings__identity-name" id="display-name"></p>
                 <p class="class-settings__identity-meta">
@@ -1267,6 +1279,9 @@
           accountStatus.textContent = message;
           accountStatus.className = 'class-settings__account-status'
             + (kind ? ' class-settings__account-status--' + kind : '');
+          // The line reports what happened; with nothing to report it is not
+          // there at all, rather than an empty gap under the identity.
+          accountStatus.hidden = !message;
         }
 
         // --- sign in with Hilltoppers Auth --------------------------------
