@@ -55,9 +55,12 @@ independent: private profiles appear as Anonymous without exposing their names.
 No emails, classes, grant IDs, or access codes are returned, and being in the
 graph never grants schedule access. `GET /api/social-web/diagnostic` (also
 signed-in only) reports counts: how many accounts exist, how many live sharing
-relationships the caller owns, how many accounts they are adjacent to, and how
-many have no relationship with them. Graph responses are not cached; the UI
-refreshes on tab entry and Refresh.
+relationships the caller owns, how many accounts they are adjacent to, and how many have no relationship with them. The graph is one copy for every
+signed-in student and is cached at the edge for two minutes, because it is the
+whole accounts table plus every live grant; the UI refreshes on tab entry and
+Refresh. Read responses are cached in the Worker's own colo for 60 seconds (15
+for a schedule), keyed by the session, so a burst of page loads does not become
+a burst of D1 rows. See `docs/d1-reads.md` for the arithmetic.
 
 The graph is rendered locally with SVG and a deterministic spring layout;
 no external service receives social graph data.
@@ -306,7 +309,9 @@ as undoing the disclosure -- the schedules were readable while the grant existed
 - **Cost.** Workers Free covers D1 at 5 million rows read and 100,000 rows
   written per day with 5 GB storage. A school's usage is far below this. Free
   limits hard-error for the rest of the day if exceeded, and Workers Paid is
-  $5/month if it ever matters.
+  $5/month if it ever matters. This database shares the account allowance with
+  another project, so `docs/d1-reads.md` lists every query, its rows per call
+  and the daily total, and the read routes are cached at the edge.
 
 ## Tests
 

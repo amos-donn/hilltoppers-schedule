@@ -129,6 +129,133 @@ function nowSeconds() {
 }
 
 // ---------------------------------------------------------------------------
+// Edge read cache
+//
+// D1's free plan allows 5 million rows read a day for the whole Cloudflare
+// account, and this database shares that account with another project. A
+// dashboard load is several API calls, and every one of them used to read the
+// same session and account row again. The Cache API is the one cache this
+// Worker can use with no new binding, no secret and no dashboard step, so it
+// is used in three places:
+//
+//   1. currentAccount keeps the raw session row for AUTH_CACHE_SECONDS, so the
+//      calls in one page load do not each pay for it.
+//   2. A signed-in GET on a read route keeps its response for
+//      READ_CACHE_SECONDS, keyed by the session token's hash. A repeat load
+//      inside that window reads no rows. A schedule read is kept for less
+//      (SCHEDULE_CACHE_SECONDS), because revoking access must take effect
+//      quickly.
+//   3. The social web graph is identical for every signed-in student, so it is
+//      stored once for SOCIAL_CACHE_SECONDS instead of once per caller.
+//
+// The key carries the token hash, so one student's entry can never answer
+// another's request. A write drops the writer's own entries, so their page is
+// never stale. A browser is always told `no-store`: the reusable copy lives in
+// the Worker's colo, not on the device.
+// ---------------------------------------------------------------------------
+
+const AUTH_CACHE_SECONDS = 60;
+const READ_CACHE_SECONDS = 60;
+const SCHEDULE_CACHE_SECONDS = 15;
+const SOCIAL_CACHE_SECONDS = 120;
+
+// Read routes whose response is cached per session. /api/social-web is not
+// here: it is cached once for everyone, inside its handler.
+const CACHED_READS = new Set([
+  '/api/me',
+  '/api/grants',
+  '/api/requests',
+  '/api/notices',
+  '/api/directory',
+  '/api/social-web/diagnostic',
+]);
+
+function isCachedRead(path) {
+  return CACHED_READS.has(path) || /^\/api\/schedule\/[^/]+$/.test(path);
+}
+
+function readCacheSeconds(path) {
+  return /^\/api\/schedule\//.test(path) ? SCHEDULE_CACHE_SECONDS : READ_CACHE_SECONDS;
+}
+
+/** The Cache API, or null where it does not exist (the local tests). */
+function edgeCache() {
+  try {
+    return typeof caches !== 'undefined' && caches && caches.default ? caches.default : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A cache key for `path` under one session scope. The synthetic path keeps
+ * these entries away from any real route, and `scope` is the session token's
+ * SHA-256, which cannot be turned back into the cookie.
+ */
+function cacheKey(request, path, scope, search = '') {
+  const url = new URL(request.url);
+  url.pathname = '/__cache' + path;
+  // The search string is only part of the key where the response depends on
+  // it: a directory search. Anything else must not, or the session row cached
+  // by one call would be missed by the next.
+  url.search = search;
+  url.searchParams.set('__session', scope);
+  return new Request(url.toString(), { method: 'GET' });
+}
+
+/** The stored response for this key, or null. Never throws. */
+async function cacheTake(request, path, scope, search = '') {
+  const cache = edgeCache();
+  if (!cache) return null;
+  try {
+    const hit = await cache.match(cacheKey(request, path, scope, search));
+    if (!hit) return null;
+    const headers = new Headers(hit.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(hit.body, { status: hit.status, headers });
+  } catch {
+    return null;
+  }
+}
+
+/** Store a copy of a 200 response for `seconds`. Never throws. */
+async function cacheKeep(request, path, scope, response, seconds, search = '') {
+  const cache = edgeCache();
+  if (!cache || !response || response.status !== 200) return;
+  if (response.headers.has('Set-Cookie')) return;
+  try {
+    const body = await response.clone().arrayBuffer();
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', `max-age=${seconds}`);
+    await cache.put(cacheKey(request, path, scope, search), new Response(body, { status: 200, headers }));
+  } catch {
+    /* a cache write must never fail the request */
+  }
+}
+
+/** A cache key for a response that is the same for every signed-in caller. */
+function sharedCacheKey(request, name) {
+  const url = new URL(request.url);
+  url.pathname = '/__cache/' + name;
+  url.search = '';
+  return new Request(url.toString(), { method: 'GET' });
+}
+
+/** Drop this session's read entries, including the cached session row. */
+async function cacheDrop(request, scope) {
+  const cache = edgeCache();
+  if (!cache || !scope) return;
+  const paths = ['/auth', ...CACHED_READS];
+  await Promise.all(paths.map((path) => {
+    try {
+      return cache.delete(cacheKey(request, path, scope)).catch(() => {});
+    } catch {
+      return Promise.resolve();
+    }
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Field encryption
 //
 // D1 has no column-level encryption, and Cloudflare's own encryption at rest
@@ -486,13 +613,47 @@ async function currentAccount(request, env) {
   const token = parseCookies(request).ht_session;
   if (!token) return null;
   const tokenHash = await sha256Hex(token);
-  const row = await env.DB.prepare(
-    `SELECT a.* FROM sessions s
-       JOIN accounts a ON a.id = s.account_id
-      WHERE s.token_hash = ? AND s.expires_at > ?`
-  )
-    .bind(tokenHash, nowSeconds())
-    .first();
+
+  // The session -> account row is the read every authenticated request makes.
+  // Keeping the raw row (still encrypted) for a minute means one page load's
+  // several calls read it once. The cached value is not the answer: it is the
+  // row, and it still goes through readAccount, so decryption and the lazy
+  // migration behave exactly as they do on a fresh read.
+  const cache = edgeCache();
+  const key = cache ? cacheKey(request, '/auth', tokenHash) : null;
+  let row = null;
+  if (cache) {
+    try {
+      const hit = await cache.match(key);
+      if (hit) row = await hit.json();
+    } catch {
+      row = null;
+    }
+  }
+
+  if (!row) {
+    row = await env.DB.prepare(
+      `SELECT a.* FROM sessions s
+         JOIN accounts a ON a.id = s.account_id
+        WHERE s.token_hash = ? AND s.expires_at > ?`
+    )
+      .bind(tokenHash, nowSeconds())
+      .first();
+    if (row && cache) {
+      try {
+        await cache.put(key, new Response(JSON.stringify(row), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': `max-age=${AUTH_CACHE_SECONDS}`,
+          },
+        }));
+      } catch {
+        /* the cache is an optimisation, never a dependency */
+      }
+    }
+  }
+
   // The joined row carries every encrypted column, so it goes through the same
   // decrypt-and-migrate path as any other single-row read. Every authenticated
   // request lands here, which is why one sign-in migrates an account.
@@ -1063,12 +1224,29 @@ function fromB64url(text) {
 // ---------------------------------------------------------------------------
 
 /** Public graph metadata for every account; never courses, email, or codes. */
-async function handleSocialWeb(env) {
+async function handleSocialWeb(request, env) {
+  // The graph is the same for every signed-in student, so one copy serves the
+  // whole school for two minutes. A busy lunch break therefore costs one scan,
+  // not one per person. The handler runs only after the session check, so this
+  // cache never answers a signed-out caller.
+  const cache = edgeCache();
+  const shared = cache ? sharedCacheKey(request, 'social-web') : null;
+  if (cache) {
+    try {
+      const hit = await cache.match(shared);
+      if (hit) return json(await hit.json(), 200, { 'Cache-Control': 'no-store' });
+    } catch {
+      /* fall through to the database */
+    }
+  }
+
   // Everyone participates now; opt-in was simplified away. The profile IDs
   // still cannot be joined on, so this decrypts every account and then
-  // resolves edges through account ids.
+  // resolves edges through account ids. Only the columns a node needs are
+  // selected: the graph shows a profile ID, a name when public, and a grade.
   const { results: rows } = await env.DB.prepare(
-    'SELECT * FROM accounts'
+    `SELECT id, is_public, profile_id, profile_id_enc, email, email_enc, grade, grade_enc
+       FROM accounts`
   ).all();
 
   const accounts = [];
@@ -1089,7 +1267,7 @@ async function handleSocialWeb(env) {
   accounts.sort((a, b) => a.profile_id.localeCompare(b.profile_id));
   edges.sort((a, b) => a.source.localeCompare(b.source) || a.target.localeCompare(b.target));
 
-  return json({
+  const body = {
     nodes: accounts.map((account) => ({
       profileId: account.profile_id,
       displayName: account.is_public ? displayNameOf(account) : 'Anonymous',
@@ -1098,7 +1276,23 @@ async function handleSocialWeb(env) {
       grade: account.is_public ? (Number(account.grade) || null) : null,
     })),
     edges,
-  }, 200, { 'Cache-Control': 'no-store' });
+  };
+
+  if (cache) {
+    try {
+      await cache.put(shared, new Response(JSON.stringify(body), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': `max-age=${SOCIAL_CACHE_SECONDS}`,
+        },
+      }));
+    } catch {
+      /* optimisation only */
+    }
+  }
+
+  return json(body, 200, { 'Cache-Control': 'no-store' });
 }
 
 /**
@@ -1113,22 +1307,26 @@ async function handleSocialWeb(env) {
  */
 async function handleSocialWebDiagnostic(request, env, account) {
   // Every account is in the Social web now, so "total" is simply the table.
-  const { results: rows } = await env.DB.prepare('SELECT id FROM accounts').all();
-  const total = (rows || []).length;
+  const count = await env.DB.prepare('SELECT count(*) AS c FROM accounts').first();
+  const total = Number(count && count.c) || 0;
 
+  // Only the edges this account is on matter, and both grant columns are
+  // indexed, so this reads a handful of rows instead of every grant in the
+  // school. Both neighbours lists and the owner count come from the same rows.
   const { results: edges } = await env.DB.prepare(
-    `SELECT owner_account_id, viewer_account_id FROM grants WHERE revoked_at IS NULL`
-  ).all();
+    `SELECT owner_account_id, viewer_account_id FROM grants
+      WHERE revoked_at IS NULL AND (owner_account_id = ? OR viewer_account_id = ?)`
+  ).bind(account.id, account.id).all();
 
   // Relationships are directional (owner -> viewer); from this account's point
   // of view only adjacency matters, so count distinct neighbours either way.
-  const outgoing = Number((await env.DB.prepare(
-    'SELECT count(*) AS c FROM grants WHERE owner_account_id = ? AND revoked_at IS NULL'
-  ).bind(account.id).first())?.c ?? 0);
-
   const neighbours = new Set();
+  let outgoing = 0;
   for (const edge of edges || []) {
-    if (edge.owner_account_id === account.id) neighbours.add(edge.viewer_account_id);
+    if (edge.owner_account_id === account.id) {
+      outgoing++;
+      neighbours.add(edge.viewer_account_id);
+    }
     if (edge.viewer_account_id === account.id) neighbours.add(edge.owner_account_id);
   }
   const relatedSeenByMe = neighbours.size;
@@ -1210,10 +1408,18 @@ async function handleMe(request, env, account) {
         .run();
     }
 
-    const updated = await env.DB.prepare('SELECT * FROM accounts WHERE id = ?')
-      .bind(account.id)
-      .first();
-    return json(publicSelf(await decryptAccount(env, updated)));
+    // The patch is already known in the clear, so the reply is built from it
+    // rather than reading the row back. One save is one write and no read.
+    const updated = {
+      ...account,
+      is_public: typeof body.isPublic === 'boolean' ? (body.isPublic ? 1 : 0) : account.is_public,
+      auto_grant: typeof body.autoGrant === 'boolean' ? (body.autoGrant ? 1 : 0) : account.auto_grant,
+      auto_grant_grade_only: typeof body.autoGrantGradeOnly === 'boolean'
+        ? (body.autoGrantGradeOnly ? 1 : 0)
+        : account.auto_grant_grade_only,
+      ...next,
+    };
+    return json(publicSelf(updated));
   }
 
   return json({ error: 'method_not_allowed' }, 405);
@@ -1241,9 +1447,26 @@ async function handleDeleteMe(env, account) {
   return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie('', 0) });
 }
 
+// The shape generateProfileId issues. An ID-shaped search has an exact index,
+// so it does not need to read the table.
+const PROFILE_ID_SHAPE = /^[a-z]+-[a-z]+-\d{4}$/;
+
 async function handleDirectory(request, env) {
   const url = new URL(request.url);
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+
+  // The usual search is a profile ID a classmate read off their page. That is
+  // an exact blind-index lookup: one row instead of the whole accounts table.
+  // Behaviour is unchanged -- private profiles still resolve by ID and still
+  // show as Anonymous, and a name search still only finds public profiles.
+  if (PROFILE_ID_SHAPE.test(q)) {
+    const exact = await lookupAccountByProfileId(env, q);
+    return json({
+      profiles: exact
+        ? [{ profileId: exact.profile_id, displayName: exact.is_public ? displayNameOf(exact) : 'Anonymous' }]
+        : [],
+    });
+  }
 
   // A profile ID is a bearer handle. Whoever holds it can already reach that
   // student's schedule by asking for it, so hiding the name behind it would
@@ -1258,7 +1481,11 @@ async function handleDirectory(request, env) {
   // plaintext, but LIKE over AES-GCM ciphertext is meaningless and a blind index
   // only answers exact matches. At the scale of one school the whole table is
   // small, so decrypting and matching in JS keeps the search box working.
-  const { results: rows } = await env.DB.prepare('SELECT * FROM accounts').all();
+  // Only the columns a result needs are selected; the rest of the row would be
+  // decrypted for nothing.
+  const { results: rows } = await env.DB.prepare(
+    'SELECT id, is_public, profile_id, profile_id_enc, email, email_enc FROM accounts'
+  ).all();
 
   const matches = [];
   for (const row of rows || []) {
@@ -1399,7 +1626,7 @@ async function handleDecideRequest(request, env, account, requestId, body) {
   // Scoped to to_account_id so only the recipient can decide, and a guessed ID
   // cannot be acted on.
   const row = await env.DB.prepare(
-    `SELECT * FROM requests WHERE id = ? AND to_account_id = ?`
+    'SELECT id, status, from_account_id FROM requests WHERE id = ? AND to_account_id = ?'
   )
     .bind(requestId, account.id)
     .first();
@@ -1434,7 +1661,7 @@ async function handleDecideRequest(request, env, account, requestId, body) {
  */
 async function handleCancelRequest(env, account, requestId) {
   const row = await env.DB.prepare(
-    'SELECT * FROM requests WHERE id = ? AND from_account_id = ?'
+    'SELECT id, status FROM requests WHERE id = ? AND from_account_id = ?'
   )
     .bind(requestId, account.id)
     .first();
@@ -1529,7 +1756,7 @@ async function handleRestoreGrants(request, env, account) {
 
 async function handleRevokeGrant(env, account, grantId) {
   const row = await env.DB.prepare(
-    'SELECT * FROM grants WHERE id = ? AND owner_account_id = ?'
+    'SELECT id, viewer_account_id FROM grants WHERE id = ? AND owner_account_id = ?'
   )
     .bind(grantId, account.id)
     .first();
@@ -1551,7 +1778,7 @@ async function handleRevokeGrant(env, account, grantId) {
  */
 async function handleRevokeViewingGrant(env, account, grantId) {
   const row = await env.DB.prepare(
-    'SELECT * FROM grants WHERE id = ? AND viewer_account_id = ?'
+    'SELECT id, revoked_at FROM grants WHERE id = ? AND viewer_account_id = ?'
   )
     .bind(grantId, account.id)
     .first();
@@ -1577,9 +1804,11 @@ async function handleRevokeViewingGrant(env, account, grantId) {
  */
 const AUTO_GRANTS_SQL = `
   SELECT g.id AS grant_id, g.created_at, g.owner_account_id, g.viewer_account_id,
-         owner.profile_id_enc AS owner_enc
+         owner.profile_id_enc AS owner_enc,
+         viewer.profile_id_enc AS viewer_enc
     FROM grants g
     JOIN accounts owner  ON owner.id  = g.owner_account_id
+    JOIN accounts viewer ON viewer.id = g.viewer_account_id
    WHERE g.revoked_at IS NULL
      AND NOT EXISTS (
        SELECT 1 FROM requests r
@@ -1620,12 +1849,7 @@ async function adminRoute(request, env, path, method) {
         ownerAccountId: row.owner_account_id,
         viewerAccountId: row.viewer_account_id,
         owner: await decryptField(env, row.owner_enc, accountAad(null, 'profile_id')),
-        viewer: await decryptField(
-          env,
-          (await env.DB.prepare('SELECT profile_id_enc FROM accounts WHERE id = ?')
-            .bind(row.viewer_account_id).first())?.profile_id_enc,
-          accountAad(null, 'profile_id')
-        ),
+        viewer: await decryptField(env, row.viewer_enc, accountAad(null, 'profile_id')),
       });
     }
     return out;
@@ -1842,9 +2066,30 @@ export default {
       }
     }
 
+    // A signed-in read route is answered from the colo cache when possible, so
+    // a burst of page loads does not become a burst of D1 rows. The key is the
+    // session token's hash, which is also what the auth cache uses.
+    const token = parseCookies(request).ht_session;
+    const scope = token ? await sha256Hex(token) : '';
+    const cacheable = method === 'GET' && Boolean(scope) && isCachedRead(path);
+    // Only a directory search's answer depends on the query string.
+    const cacheSearch = path === '/api/directory' ? url.search : '';
+
+    if (cacheable) {
+      const hit = await cacheTake(request, path, scope, cacheSearch);
+      if (hit) return hit;
+    }
+
     try {
-      const result = await route(request, env, url, path, method);
-      return withCors(result);
+      const result = withCors(await route(request, env, url, path, method));
+      if (cacheable) {
+        await cacheKeep(request, path, scope, result, readCacheSeconds(path), cacheSearch);
+      } else if (method !== 'GET') {
+        // Anything this session changes makes its own cached reads stale, so
+        // they are dropped rather than served for the rest of the TTL.
+        await cacheDrop(request, scope);
+      }
+      return result;
     } catch (err) {
       return withCors(json({ error: 'server_error', detail: String(err && err.message) }, 500));
     }
@@ -1856,7 +2101,7 @@ export default {
  * /api/version in a browser is how a deploy is confirmed to have landed,
  * instead of guessed at from the page's behaviour.
  */
-const WORKER_BUILD = '2026-11-26-p';
+const WORKER_BUILD = '2026-12-09-a';
 
 async function route(request, env, url, path, method) {
   if (path === '/api/version' && method === 'GET') {
@@ -1888,7 +2133,7 @@ async function route(request, env, url, path, method) {
   }
 
   if (path === '/api/directory' && method === 'GET') return handleDirectory(request, env);
-  if (path === '/api/social-web' && method === 'GET') return handleSocialWeb(env);
+  if (path === '/api/social-web' && method === 'GET') return handleSocialWeb(request, env);
   if (path === '/api/social-web/diagnostic' && method === 'GET') return handleSocialWebDiagnostic(request, env, account);
 
   if (path === '/api/requests') {
