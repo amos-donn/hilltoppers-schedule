@@ -12,7 +12,7 @@
       standalone so it can be embedded as a Topping. The CSS below is the
       extension's popup.css, copied unchanged, so the card renders identically.
     -->
-    <link rel="stylesheet" href="popup.css?v=20261126l" />
+    <link rel="stylesheet" href="popup.css?v=20261210a" />
     <!--
       In the extension the popup is a 352px window with a 320px card inside it.
       Embedded as a Topping the host picks the width. Only the day card runs to
@@ -74,14 +74,11 @@
       .primary-card > .status .progress-bar-container { margin-left: -24px; margin-right: -24px; }
 
       /* Narrow frames: keep the friend's live status on one line by letting the
-         course shrink, and drop the email before it crowds the row. */
+         course shrink. */
       @media (max-width: 360px) {
         .current-name { font-size: 18px; }
         .time-value { font-size: 20px; }
         .friend-card-head { padding: 9px 10px; gap: 6px 8px; }
-      }
-      @media (max-width: 320px) {
-        .friend-email { display: none; }
       }
 
       /*
@@ -213,7 +210,7 @@
     <script src="account.js?v=20261126f"></script>
     <script src="schedule-friends.js?v=20260928h"></script>
     <script src="notices-core.js?v=20261126d"></script>
-    <script src="schedule-card.js?v=20261204a"></script>
+    <script src="schedule-card.js?v=20261210a"></script>
     <script src="toppings-resize.js?v=20260928h" defer></script>
     <script>
       (function () {

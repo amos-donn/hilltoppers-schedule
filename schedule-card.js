@@ -758,10 +758,11 @@
         var expanded = state.expandedFriends[friend.email] === true;
         var isSelected = friend.email === state.selectedFriend;
 
+        // Only the name: the profile ID that stands in for a friend's email is
+        // not shown here. The settings site already shows it.
         var identity = el('div', { class: 'friend-identity' }, [
           el('span', { class: 'friend-name', text: friend.name || friend.email })
         ]);
-        if (friend.name) identity.appendChild(el('span', { class: 'friend-email', text: friend.email }));
 
         var nowLine;
         if (status.currentBlock) {

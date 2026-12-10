@@ -1530,8 +1530,6 @@ header {
 
 .friend-identity {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
   min-width: 0;
 }
 
@@ -1539,14 +1537,6 @@ header {
   font-size: 14px;
   font-weight: 600;
   color: #161b22;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.friend-email {
-  font-size: 11px;
-  color: #7d8591;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

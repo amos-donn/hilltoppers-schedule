@@ -281,7 +281,10 @@ await test('embedded, the card shows the friends the account was granted', async
   assert.equal(page.errors.length, 0, page.errors.join(' | '));
   assert.doesNotMatch(page.text(), /Get a life/, 'the empty state is not shown');
   assert.match(page.text(), /Erin/, 'the granted friend reaches the card');
-  assert.match(page.text(), new RegExp(erinProfile), 'identified by profile id');
+  assert.doesNotMatch(page.text(), new RegExp(erinProfile),
+    'the profile id stays off the card');
+  assert.equal(page.window.document.querySelector('.friend-email'), null,
+    'the card has no id line at all');
 
   // And the entry carries the real schedule data, not just a name.
   const outcome = await page.window.HTFriends.loadAccountFriends(page.window.HTAccount);
