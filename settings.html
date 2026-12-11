@@ -13,7 +13,7 @@
     <!-- The Hilltoppers dashboard shell: sidebar tabs, the sage palette,
          and the custom dropdowns. Loaded after classSettings.css, which it
          restyles. -->
-    <link rel="stylesheet" href="dashboard.css?v=20261204e" />
+    <link rel="stylesheet" href="dashboard.css?v=20261211a" />
   </head>
   <!-- The page starts as a skeleton and is told which state it is in once the
        session check answers. Without this class it would paint "not signed in"
@@ -75,7 +75,6 @@
           <h1 id="page-title">Account</h1>
           <div class="dashboard__header-actions">
             <span id="autosave" class="class-settings__autosave-indicator class-settings__autosave-indicator--success" hidden><span class="class-settings__saved-icon" aria-hidden="true"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"/></svg></span> Saved</span>
-            <button type="button" class="secondary" id="reset">Reset to Defaults</button>
           </div>
         </header>
 
@@ -264,6 +263,21 @@
             <button type="button" class="danger" id="delete-account">Delete my account</button>
           </div>
         </section>
+
+        <!-- Reset lives at the bottom of Account, where it can no longer be
+             mistaken for a heading control, and it says which settings it
+             clears before it does anything. -->
+        <section class="class-settings__panel" id="reset-panel">
+          <h2>Reset settings</h2>
+          <p class="class-settings__hint">
+            Restores your course names, alternating and free blocks, time
+            format, grade and lunch in this browser. Your friends, and who can
+            see your schedule, are not changed.
+          </p>
+          <div class="class-settings__share-actions">
+            <button type="button" class="secondary" id="reset">Reset all settings</button>
+          </div>
+        </section>
         </section>
 
         <section class="dashboard__panel" id="panel-friends" role="tabpanel" aria-labelledby="tab-friends-btn" tabindex="-1" hidden>
@@ -304,13 +318,22 @@
         </section>
 
         <section class="dashboard__panel" id="panel-notices" role="tabpanel" aria-labelledby="tab-notices-btn" tabindex="-1" hidden>
-        <section class="class-settings__panel" id="notices-panel" hidden>
-          <p class="class-settings__hint class-settings__hint--intro">
+        <section class="class-settings__panel" id="notices-panel">
+          <p class="class-settings__hint class-settings__hint--intro" id="notices-intro">
             What has changed about your access to other people's schedules, and
             who is waiting on you. Open a notice to act on it.
           </p>
+          <!-- Signed out, this tab used to be blank. It now says what signing
+               in gives you and offers the button, rather than a dead end. -->
+          <div class="signin-prompt" id="notices-signin" hidden>
+            <p class="signin-prompt__text">Sign in to see who has asked for your schedule, and what has changed.</p>
+            <button type="button" class="primary signin-prompt__button class-settings__ht-button" data-signin-prompt>
+              <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM128,216a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm40-88a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z"/></svg>
+              Sign in with Hilltoppers
+            </button>
+          </div>
           <div id="notice-list" class="class-settings__friend-list"></div>
-          <div class="class-settings__share-actions">
+          <div class="class-settings__share-actions" id="notices-seen-row">
             <button type="button" class="secondary" id="notices-seen">Mark all as read</button>
           </div>
         </section>
@@ -361,6 +384,15 @@
                  pill here rather than guessing "sign in" at a signed-in
                  visitor. -->
             <p id="social-web-status" class="social-web__status" role="status" aria-live="polite"></p>
+            <!-- Signed out, the map had a sentence and no way to act on it.
+                 The same sign-in component as the Notices tab stands here. -->
+            <div class="signin-prompt signin-prompt--float" id="social-web-signin" hidden>
+              <p class="signin-prompt__text">Sign in to see who shares their schedule with whom.</p>
+              <button type="button" class="primary signin-prompt__button class-settings__ht-button" data-signin-prompt>
+                <svg viewBox="0 0 256 256" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM128,216a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm40-88a40,40,0,1,1-40-40A40,40,0,0,1,168,128Z"/></svg>
+                Sign in with Hilltoppers
+              </button>
+            </div>
           </section>
         </section>
       </main>
@@ -370,7 +402,7 @@
     <script src="schedule-core.js?v=20261204a"></script>
     <script src="auth.js?v=20260930a"></script>
     <script src="account.js?v=20261126f"></script>
-    <script src="social-web.js?v=20261126b"></script>
+    <script src="social-web.js?v=20261211a"></script>
     <script src="tour.js?v=20261125b"></script>
     <script>
       (function () {
@@ -658,7 +690,13 @@
 
         var resetButton = document.getElementById('reset');
         resetButton.addEventListener('click', function () {
-          if (!window.confirm('Are you sure you want to reset all settings to defaults? This will erase all your custom block names and preferences.')) return;
+          // The confirm names exactly what goes, because the page also holds
+          // the account and the friends list, which this does not touch.
+          if (!window.confirm(
+            'Reset all settings? This clears your course names, alternating and free blocks, '
+            + 'time format, grade and lunch in this browser. Your friends, and who can see your '
+            + 'schedule, stay as they are.'
+          )) return;
           state.blockPrefs = H.createEmptyPreferences();
           state.schedulePrefs = { lunchPeriod: 1, timeFormat: '12h' };
           persist();
@@ -759,21 +797,30 @@
           return people;
         }
 
-        /**
-         * The two access facts about a person, as pills on their card. A pill
-         * reading "You can see theirs" opens that schedule. The actions that
-         * change access — Stop seeing and Revoke access — live in the row's
-         * overflow menu, so the pills stay a read-out of what access exists.
-         */
-        function friendPills(profileId, label) {
+        /** Whether this person's schedule is visible, in either direction. */
+        function friendAccessState(profileId) {
           var canSee = (latestGrants.viewing || []).filter(function (grant) {
             return grant.profileId === profileId;
           })[0];
           var canBeSeen = (latestGrants.viewers || []).filter(function (grant) {
             return grant.profileId === profileId;
           })[0];
+          return { canSee: canSee, canBeSeen: canBeSeen };
+        }
+
+        /**
+         * The two access facts about a person, as pills on their card. A pill
+         * reading "You can see theirs" opens that schedule. The actions that
+         * change access — Stop seeing and Revoke access — live in the row's
+         * overflow menu, so the pills stay a read-out of what access exists.
+         *
+         * With no access in either direction there is no pill: a grey "No
+         * access" pill read as a broken button. The card says it in a sentence
+         * instead (see renderFriends), and the menu offers what can be done.
+         */
+        function friendPills(profileId, label, access) {
           var pills = el('div', { class: 'class-settings__friend-pills' });
-          if (canSee) {
+          if (access.canSee) {
             // A read-out, not a control: the card itself opens their profile,
             // so the pill must not compete with that.
             pills.appendChild(el('span', {
@@ -782,18 +829,11 @@
               html: ICON_EYE + 'You can see theirs'
             }));
           }
-          if (canBeSeen) {
+          if (access.canBeSeen) {
             pills.appendChild(el('span', {
               class: 'class-settings__pill class-settings__pill--share',
               title: label + ' can open your schedule',
               html: ICON_SHARE + 'They can see yours'
-            }));
-          }
-          if (!canSee && !canBeSeen) {
-            pills.appendChild(el('span', {
-              class: 'class-settings__pill',
-              title: 'No schedule access in either direction',
-              text: 'No access'
             }));
           }
           return pills;
@@ -1040,8 +1080,10 @@
           }
           people.forEach(function (person) {
             var friend = person.friend;
+            // The card's title is the name, and only the name. The email sat
+            // in the same bold line and made each card a different height.
             var label = friend
-              ? (friend.name ? friend.name + ' (' + friend.email + ')' : friend.email)
+              ? (friend.name || friend.email)
               : (person.grant.displayName || person.grant.profileId);
             var grip = el('button', {
               type: 'button', class: 'class-settings__grip',
@@ -1073,17 +1115,27 @@
             } else {
               meta.push(person.grant.profileId);
             }
+            var access = friendAccessState(person.email);
             var info = el('div', { class: 'class-settings__friend-info' }, [
-              el('strong', { text: label }),
+              // One line, one size, ellipsis: every card is the same height.
+              el('strong', { class: 'class-settings__friend-name', text: label, title: label }),
               el('span', { class: 'class-settings__friend-meta', text: meta.join(' \u00b7 ') })
             ]);
-            var pills = friendPills(person.email, label);
+            if (!access.canSee && !access.canBeSeen) {
+              info.appendChild(el('span', {
+                class: 'class-settings__friend-meta class-settings__friend-note',
+                text: 'They have not shared their schedule with you.'
+              }));
+            }
+            var pills = friendPills(person.email, label, access);
             var menu = friendMenu(person, label);
             if (menu) pills.appendChild(menu);
             var parts = [];
             if (friend) parts.push(grip);
             parts.push(info);
-            parts.push(pills);
+            // An empty pills box would still take its gap; with no access and
+            // no menu there is nothing to put there.
+            if (pills.childNodes.length) parts.push(pills);
             var row = el('div', {
               class: 'class-settings__friend-row'
                 + (friend ? ' class-settings__friend-row--sortable' : '')
@@ -1179,6 +1231,10 @@
         var accountEmail = document.getElementById('account-email');
         var accountStatus = document.getElementById('account-status');
         var noticesPanel = document.getElementById('notices-panel');
+        var noticesIntro = document.getElementById('notices-intro');
+        var noticesSignin = document.getElementById('notices-signin');
+        var noticesSeenRow = document.getElementById('notices-seen-row');
+        var socialWebSignin = document.getElementById('social-web-signin');
         var dangerPanel = document.getElementById('danger-panel');
 
         // Tracks which account's courses have already been adopted on this page
@@ -1197,7 +1253,14 @@
             signedInBox.hidden = true;
             topbarText.textContent = 'Not signed in. Settings are saved in this browser.';
             topbarAuth.hidden = true;
-            noticesPanel.hidden = true;
+            // Notices and the Social web no longer hide themselves when signed
+            // out: each one shows the sign-in prompt, so neither is a dead end.
+            noticesPanel.hidden = false;
+            noticesIntro.hidden = true;
+            noticeList.hidden = true;
+            noticesSeenRow.hidden = true;
+            noticesSignin.hidden = false;
+            socialWebSignin.hidden = false;
             dangerPanel.hidden = true;
             // The tab markers describe the signed-in student's notices, so
             // they cannot outlive the session that produced them.
@@ -1214,6 +1277,11 @@
           topbarText.textContent = 'Signed in as ' + (me.displayName || me.email);
           topbarAuth.hidden = false;
           noticesPanel.hidden = false;
+          noticesIntro.hidden = false;
+          noticeList.hidden = false;
+          noticesSeenRow.hidden = false;
+          noticesSignin.hidden = true;
+          socialWebSignin.hidden = true;
           dangerPanel.hidden = false;
 
           // The name, profile ID and address are read-only facts about the
@@ -1506,6 +1574,13 @@
         }
 
         signinOpen.addEventListener('click', showDialog);
+
+        // The one sign-in prompt, wherever it appears (Notices, the Social web).
+        // It opens the same popup as the Account tab's button, so there is one
+        // sign-in path on the page.
+        Array.prototype.forEach.call(document.querySelectorAll('[data-signin-prompt]'), function (button) {
+          button.addEventListener('click', showDialog);
+        });
 
         signinForm.addEventListener('submit', function (event) {
           event.preventDefault();

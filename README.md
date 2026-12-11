@@ -106,7 +106,8 @@ schedule-core.js    shared: time zone, data loading, block display, preferences
 schedule-card.js    renders the card, ported from the extension's Popup.tsx
 schedule-friends.js how the embedded card gets an account's friends
 account.js          talks to the Worker; loaded by both pages
-popup.css           the extension's popup.css, copied unchanged
+popup.css           the extension's popup.css, with this page's own header,
+                    notices-panel and radius rules (the rest is unchanged)
 classSettings.css   the extension's classSettings.css, copied unchanged
 dashboard.css       the settings page's Hilltoppers shell: sidebar tabs, the
                     sage palette and custom dropdowns

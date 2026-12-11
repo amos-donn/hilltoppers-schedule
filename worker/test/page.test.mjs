@@ -181,7 +181,13 @@ await test('signed out, the page offers sign-in and hides account panels', async
   assert.equal($('signin-dialog').hasAttribute('open'), false, 'the popup starts closed');
   assert.ok($('signin-email'), 'with an email field');
   assert.ok($('signin-password'), 'and a password field');
-  assert.equal($('notices-panel').hidden, true);
+  // Notices used to be a blank page when signed out. It stays reachable and
+  // shows the one sign-in prompt, with the real button on it.
+  assert.equal($('notices-panel').hidden, false);
+  assert.equal($('notices-signin').hidden, false, 'Notices offers sign-in');
+  assert.match($('notices-signin').textContent, /Sign in with Hilltoppers/,
+    'with the real button, not a sentence and a dead end');
+  assert.equal($('social-web-signin').hidden, false, 'and so does the Social web');
   assert.equal($('danger-panel').hidden, true);
 });
 
@@ -987,8 +993,12 @@ await test('a friend card opens a popup with their blocks, grade and lunch', asy
   assert.equal(cached.grade, 11, 'and the grade');
   assert.equal(cached.lunchWave, 1, 'and the lunch wave');
   const row = [...$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((r) => r.textContent.includes(erinProfileId));
+    .find((r) => (r.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
   assert.ok(row, 'Erin is on the card');
+  // The card is titled with the name alone, and so is its accessible label.
+  assert.equal(row.querySelector('.class-settings__friend-name').textContent, 'Erin');
+  assert.doesNotMatch(row.textContent, /@example\.org/,
+    'the email is not in the title line');
   // The access pill reports access; the card itself is the control, so the
   // pill must not be a separate way into anything.
   assert.equal(row.querySelector('.class-settings__pill--see').tagName, 'SPAN',
@@ -1027,7 +1037,7 @@ await test('a friend card opens a popup with their blocks, grade and lunch', asy
 await test('a friend card shows the access it holds and keeps it across reloads', async () => {
   const erinProfileId = (await accountOf('sub-page-erin')).profile_id;
   const erinRow = (p) => [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((row) => row.textContent.includes(erinProfileId));
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
   const assertAccess = (p) => {
     const row = erinRow(p);
     assert.ok(row, 'Erin has a friend card');
@@ -1068,7 +1078,7 @@ await test('a card can be quietly removed without changing access, and access ca
   // delete the cached courses but leave the access row (and its access) alone.
   const erinProfileId = (await accountOf('sub-page-erin')).profile_id;
   const rowFor = () => [...$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((row) => row.textContent.includes(erinProfileId));
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
 
   let row = rowFor();
   assert.ok(row, 'Erin is on Frank\'s card');
@@ -1629,9 +1639,8 @@ await test('friends are reordered by dragging a row onto another', async () => {
   // The page also adopts friends it has been granted, so only the three seeded
   // rows are asserted on; their relative order is what the drag changes.
   const seededNames = () => rows()
-    .map((r) => r.querySelector('strong').textContent)
-    .filter((label) => SEEDED.some((email) => label.includes(email)))
-    .map((label) => label.replace(/\s*\(.*\)$/, ''));
+    .map((r) => r.querySelector('.class-settings__friend-name').textContent)
+    .filter((name) => ['Ana', 'Ben', 'Cleo'].includes(name));
   const order = () => JSON.parse(dragPage.window.localStorage.getItem('friends') || '[]')
     .filter((f) => SEEDED.includes(f.email))
     .map((f) => f.name);
@@ -1682,9 +1691,9 @@ await test('friends are reordered by dragging a row onto another', async () => {
   const reloaded = mountPage({ storage: { friends: JSON.parse(dragPage.window.localStorage.getItem('friends')) } });
   await reloaded.settle();
   assert.deepEqual(
-    [...reloaded.$('friend-rows').querySelectorAll('strong')].map((n) => n.textContent)
-      .filter((label) => SEEDED.some((email) => label.includes(email)))
-      .map((label) => label.replace(/\s*\(.*\)$/, '')),
+    [...reloaded.$('friend-rows').querySelectorAll('.class-settings__friend-name')]
+      .map((n) => n.textContent)
+      .filter((name) => ['Ana', 'Ben', 'Cleo'].includes(name)),
     ['Ana', 'Cleo', 'Ben'],
     'the new order is what the card will show'
   );
@@ -2002,6 +2011,119 @@ await test('a step with no visible target drops out of the tour', async () => {
     t.$('tour-next').click();
   }
   t.window.HTTour.stop();
+});
+
+// ---------------------------------------------------------------------------
+// The UI pass of 11 Dec 2026: card titles, the access sentence, the reset
+// button, and the phone-width nav.
+// ---------------------------------------------------------------------------
+
+await test('a friend card is titled with the name alone and says what no access means', async () => {
+  const p = mountPage({ storage: { friends: [
+    { email: 'erin@example.org', name: 'Erin', grade: 11, lunchWave: 1 },
+    { email: 'avery@example.org', name: 'Avery Longname', grade: 12 },
+  ] } });
+  await p.settle();
+  const rows = [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')];
+  const named = (name) => rows.find((row) =>
+    (row.querySelector('.class-settings__friend-name') || {}).textContent === name);
+  const erin = named('Erin');
+  assert.ok(erin, 'the card is there');
+
+  // One line, one size, name only: the email is gone from the title and from
+  // every accessible label on the row.
+  assert.doesNotMatch(erin.textContent, /erin@example\.org/, 'no email in the title line');
+  assert.doesNotMatch(erin.querySelector('.class-settings__grip').getAttribute('aria-label'), /@/,
+    'and the grip is labelled with the name, not the address');
+  assert.doesNotMatch(erin.querySelector('.class-settings__overflow').getAttribute('aria-label'), /@/,
+    'nor is the overflow menu');
+  assert.match(erin.querySelector('.class-settings__friend-meta').textContent, /Junior/,
+    'grade and lunch stay on the quiet second line');
+
+  // The grey "No access" pill read as a broken button. The card says it in a
+  // sentence instead, and keeps the menu for the actions.
+  assert.equal(erin.querySelector('.class-settings__pill'), null, 'no access pill');
+  assert.match(erin.textContent, /They have not shared their schedule with you\./,
+    'a plain sentence in the quiet text');
+  erin.querySelector('.class-settings__overflow').click();
+  await p.settle(2);
+  const reopened = [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')]
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
+  assert.ok([...reopened.querySelectorAll('.class-settings__menu-item')]
+    .some((item) => /Remove from card/.test(item.textContent)),
+    'the actions are still in the menu, in words');
+
+  // One height for every card, and a title that cannot wrap to a second line.
+  const css = readFileSync(repoPath('dashboard.css'), 'utf8');
+  assert.match(css, /\.dashboard \.class-settings__friend-row\s*\{[^}]*min-height:\s*\d+px/,
+    'the cards share one minimum height');
+  const nameRule = css.match(/\.dashboard \.class-settings__friend-name\s*\{([^}]*)\}/)[1];
+  assert.match(nameRule, /white-space:\s*nowrap/, 'the name is one line');
+  assert.match(nameRule, /text-overflow:\s*ellipsis/, 'cut with an ellipsis');
+  p.dom.window.close();
+});
+
+await test('Reset all settings sits at the bottom of Account and names what it clears', async () => {
+  const p = mountPage();
+  await p.settle();
+  const button = p.$('reset');
+  assert.equal(button.textContent.trim(), 'Reset all settings', 'the name says what it resets');
+  assert.equal(p.$('page-header').contains(button), false, 'it is not a header control any more');
+  assert.ok(p.$('panel-account').contains(button), 'and still lives on Account');
+  const sections = [...p.$('panel-account').querySelectorAll('.class-settings__panel')];
+  assert.equal(sections[sections.length - 1], p.$('reset-panel'), 'it is the last section of Account');
+
+  let asked = '';
+  p.window.confirm = (message) => { asked = message; return false; };
+  button.click();
+  assert.match(asked, /course names/i, 'the confirm names the course names');
+  assert.match(asked, /time format/i, 'and the time format');
+  assert.match(asked, /grade/i, 'and the grade');
+  assert.match(asked, /lunch/i, 'and the lunch');
+  assert.match(asked, /friends/i, 'and says the friends are not touched');
+  p.dom.window.close();
+});
+
+await test('the settings panels start at the top and the nav is one row at phone widths', async () => {
+  const css = readFileSync(repoPath('dashboard.css'), 'utf8');
+
+  // A short panel used to be pulled into the middle of the screen, which put
+  // the Notices heading far below the nav and made the page jump between tabs.
+  assert.match(css, /\.dashboard__content\s*\{[^}]*align-self:\s*start/,
+    'the content column is top-aligned');
+  const panel = css.match(/\.dashboard__panel\s*\{([^}]*)\}/)[1];
+  assert.match(panel, /align-content:\s*start/, 'panels start at the top');
+  assert.match(panel, /min-height:\s*\d+px/, 'with one stable minimum height, so tabs do not jump');
+
+  // Phone widths: one row that scrolls, in a capped height.
+  const nav = (css.match(/\.dashboard__nav\s*\{([^}]*flex-wrap:\s*nowrap[^}]*)\}/) || [])[1];
+  assert.ok(nav, 'the phone-width nav does not wrap');
+  assert.match(nav, /overflow-x:\s*auto/, 'it scrolls sideways if it must');
+  assert.match(nav, /max-height:\s*\d+px/, 'and the bar has a height cap');
+});
+
+// --- button weights, borders and radii --------------------------------------
+
+await test('one border colour and two radii carry the whole site', async () => {
+  const dashboard = readFileSync(repoPath('dashboard.css'), 'utf8');
+  const popup = readFileSync(repoPath('popup.css'), 'utf8');
+
+  assert.match(dashboard, /--radius-control:\s*8px/, 'buttons use one radius');
+  assert.match(dashboard, /--radius-card:\s*12px/, 'cards use one radius');
+  assert.match(dashboard, /\.dashboard button\.primary[^{]*\{[^}]*border-radius:\s*var\(--radius-control\)/,
+    'the primary button takes it from the token');
+  assert.doesNotMatch(dashboard, /border-radius:\s*9px/, 'no stray 9px control radius is left');
+  assert.doesNotMatch(dashboard, /border-radius:\s*14px|border-radius:\s*16px/,
+    'and no third card radius either');
+
+  // The card page follows the same two radii.
+  assert.match(popup, /\.friend-card\s*\{[^}]*border-radius:\s*12px/);
+  assert.match(popup, /\.primary-card|border-radius:\s*12px/);
+  const index = readFileSync(repoPath('index.html'), 'utf8');
+  assert.match(index, /\.signin-prompt__button\s*\{[^}]*border-radius:\s*8px/,
+    'its quiet buttons are 8px too');
+  assert.match(index, /\.grade-prompt-option\s*\{[^}]*border-radius:\s*8px/,
+    'and so are the grade answers');
 });
 
 console.log(results.join('\n'));

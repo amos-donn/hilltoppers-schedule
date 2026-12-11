@@ -226,8 +226,11 @@ await test('embedded with no session, the card offers sign-in', async () => {
   assert.equal(page.errors.length, 0, page.errors.join(' | '));
   assert.equal(page.window.document.querySelector('.card-skeleton'), null,
     'the skeleton gave way to the real card');
-  assert.match(page.text(), /Sign in to view friends!/, 'the empty card explains how to get friends');
-  const mark = page.window.document.querySelector('.empty-action .empty-action__logo');
+  // One sign-in prompt, the same component the settings page uses: a line
+  // about what an account gives you and the real button.
+  assert.match(page.text(), /Sign in with Hilltoppers/, 'the card offers the real sign-in button');
+  assert.match(page.text(), /friends\u2019 schedules/, 'and one line about what signing in gives you');
+  const mark = page.window.document.querySelector('.signin-prompt .signin-prompt__logo');
   assert.ok(mark, 'and carries the Hilltoppers mark');
   // The mark is the real PNG now, not the old hand-drawn house glyph.
   assert.equal(mark.tagName, 'IMG', 'the mark is an image, not an inline glyph');
@@ -237,18 +240,17 @@ await test('embedded with no session, the card offers sign-in', async () => {
 
   // Clicking it must open a tab. The frame has no room for a sign-in form, and
   // the session belongs to the settings page, so the click hands off to it.
-  const button = page.window.document.querySelector('.empty-action button');
+  const button = page.window.document.querySelector('.signin-prompt button');
   assert.ok(button, 'the sign-in button rendered');
   button.dispatchEvent(new page.window.Event('click', { bubbles: true }));
   assert.equal(page.opens.length, 1, 'sign-in opened exactly one tab');
   assert.match(page.opens[0], /settings\.html$/, 'pointing at the settings page, where signing in happens');
 
-  // The offer is the card's one action, so it sits centred rather than pinned
-  // to the leading edge. The same rule covers the frame and a direct visit.
-  const centred = readFileSync(repoPath('index.html'), 'utf8')
-    .match(/\.empty-action\s*\{[^}]*\}/g).join(' ');
-  assert.match(centred, /display:\s*flex/, 'the empty action is a flex row so it can centre');
-  assert.match(centred, /justify-content:\s*center/, 'and the button is centred within it');
+  // The component is the same shape on both pages: a line over a button.
+  const component = readFileSync(repoPath('index.html'), 'utf8')
+    .match(/\.signin-prompt\s*\{[^}]*\}/g).join(' ');
+  assert.match(component, /display:\s*flex/, 'the prompt is a flex box');
+  assert.match(component, /flex-direction:\s*column/, 'with the line above the button');
 });
 
 await test('embedded, the card shows the friends the account was granted', async () => {
@@ -429,15 +431,17 @@ await test('tapping the collapsed primary card expands the whole day', async () 
   const root = w.document.getElementById('root');
   w.ScheduleCard.mount(root, { schedule, self, now: H.parseBlockTime('08:30', baseDate) });
 
-  const status = root.querySelector('.status');
-  assert.ok(status.classList.contains('is-tappable'), 'the card body reads as tappable');
-  assert.equal(status.querySelector('.schedule-toggle'), null, 'there is no separate Schedule button to aim at');
-  assert.equal(status.getAttribute('aria-expanded'), 'false', 'and the card announces it is folded');
-  // The gear is not inside the tap target: a button nested in a button is not
-  // operable, and it would toggle the day as well as open settings.
-  assert.equal(status.querySelector('.settings-button'), null, 'the gear sits outside the tap target');
-  assert.ok(root.querySelector('.primary-card > .settings-button-wrapper .settings-button'), 'and is still on the card');
-  status.dispatchEvent(new w.Event('click', { bubbles: true }));
+  const body = root.querySelector('.status-body');
+  assert.ok(body.classList.contains('is-tappable'), 'the card body reads as tappable');
+  assert.equal(body.querySelector('.schedule-toggle'), null, 'there is no separate Schedule button to aim at');
+  assert.equal(body.getAttribute('aria-expanded'), 'false', 'and the card announces it is folded');
+  // No control sits inside the tap target: the bell and the gear are in the
+  // header row above it, where their clicks cannot fold the day.
+  assert.equal(body.querySelector('.settings-button'), null, 'the gear sits outside the tap target');
+  assert.equal(body.querySelector('.notices-button'), null, 'and so does the bell');
+  assert.ok(root.querySelector('.status-heading-row .card-actions .settings-button'),
+    'both are still on the card, in its header row');
+  body.dispatchEvent(new w.Event('click', { bubbles: true }));
 
   assert.equal(root.querySelector('.schedule-list.collapsed'), null, 'the day is no longer collapsed');
   const blocks = root.querySelectorAll('.schedule-list .block-name');
@@ -447,7 +451,7 @@ await test('tapping the collapsed primary card expands the whole day', async () 
 
   // The same card folds it back up: one control, both directions. The list
   // stays in the DOM (collapsed to zero height), so the class is the signal.
-  const opened = root.querySelector('.status');
+  const opened = root.querySelector('.status-body');
   assert.equal(opened.getAttribute('aria-expanded'), 'true', 'the open card says so');
   opened.dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.ok(root.querySelector('.schedule-list.collapsed'), 'tapping the card again folds the day away');
@@ -475,12 +479,12 @@ await test('tapping the settings gear does not fold the primary card', async () 
   const root = w.document.getElementById('root');
   w.ScheduleCard.mount(root, { schedule, self, now: H.parseBlockTime('08:30', baseDate) });
 
-  root.querySelector('.status').dispatchEvent(new w.Event('click', { bubbles: true }));
+  root.querySelector('.status-body').dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.ok(root.querySelector('.schedule-list:not(.collapsed)'), 'the day is open');
 
-  // The gear is a sibling of the tap target, so its own click cannot also fold
-  // the day. Fire it and check the day is untouched.
-  const gear = root.querySelector('.primary-card > .settings-button-wrapper .settings-button');
+  // The gear is outside the tap target, so its own click cannot also fold the
+  // day. Fire it and check the day is untouched.
+  const gear = root.querySelector('.status-heading-row .card-actions .settings-button');
   assert.ok(gear, 'the gear is outside the tap target');
   gear.dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.ok(root.querySelector('.schedule-list:not(.collapsed)'), 'the day stays open behind the gear');
@@ -513,7 +517,7 @@ await test('tapping a lunch-wave block row opens it without folding the day', as
   const root = w.document.getElementById('root');
   w.ScheduleCard.mount(root, { schedule, self, now: H.parseBlockTime('11:30', baseDate) });
 
-  root.querySelector('.status').dispatchEvent(new w.Event('click', { bubbles: true }));
+  root.querySelector('.status-body').dispatchEvent(new w.Event('click', { bubbles: true }));
   assert.ok(root.querySelector('.schedule-list:not(.collapsed)'), 'the day is open');
 
   // The row's own handler opens the lunch waves; the card must stay open too.
@@ -710,7 +714,7 @@ await test('only the day card bleeds to the frame; the rest of the page keeps it
 
   // The top corners are against the frame now, so they square off; the bottom
   // ones are not, and stay rounded.
-  assert.match(status[1], /border-radius:\s*0 0 8px 8px/, 'top corners square, bottom rounded');
+  assert.match(status[1], /border-radius:\s*0 0 12px 12px/, 'top corners square, bottom rounded');
 
   // The time bar runs the card's full width. popup.css cancels the extension's
   // 12px padding with a negative margin, but this card's sides are 24px, so
@@ -1081,6 +1085,127 @@ await test('a day with no grade split never asks, even with no grade saved', asy
   } finally {
     w.close();
   }
+});
+
+// ---------------------------------------------------------------------------
+// The UI pass of 11 Dec 2026: the card's header row and its notices popover.
+// ---------------------------------------------------------------------------
+
+await test('the header buttons sit in the card header, not on top of the name', async () => {
+  // The bell and the gear used to be absolutely positioned on the card's
+  // corner, over the name line, at every width. They are flex siblings of the
+  // name inside the card's padding now, so nothing can overlap it.
+  const w = mountCardOnly();
+  try {
+    const H = w.HT;
+    const friend = H.normalizeFriend({ email: 'erin@example.com', name: 'Erin', grade: 11 });
+    const root = w.document.getElementById('root');
+    const now = H.parseBlockTime('08:30', H.parseDateKey(H.todayKey()));
+    w.ScheduleCard.mount(root, {
+      now,
+      schedule: {
+        dateKey: H.todayKey(), dayType: null, details: null,
+        blocks: [{ id: 'b1', name: 'A Block', start: '08:00', end: '09:00' }],
+      },
+      friends: [friend],
+      selectedFriend: friend.email,
+    });
+
+    const head = root.querySelector('.status-heading-row');
+    assert.ok(head, 'the card has one header row');
+    const actions = head.querySelector('.card-actions');
+    assert.ok(actions, 'the header row holds the two controls');
+    assert.match(head.querySelector('.friend-heading').textContent, /Erin/,
+      'and the name line');
+    assert.equal(head.firstElementChild.classList.contains('friend-heading'), true,
+      'the name comes first, so the controls cannot sit on top of it');
+    assert.equal(actions.contains(root.querySelector('.notices-button')), true,
+      'the bell is in the header row');
+    assert.equal(actions.contains(root.querySelector('.settings-button')), true,
+      'and so is the gear');
+
+    // Nothing is absolutely placed over the card any more (this is the check
+    // that fails on the old header).
+    assert.equal(root.querySelector('.primary-card > .notices-wrapper'), null,
+      'the bell is not an overlay on the card');
+    assert.equal(root.querySelector('.primary-card > .settings-button-wrapper'), null,
+      'nor is the gear');
+    const css = readFileSync(repoPath('popup.css'), 'utf8');
+    assert.doesNotMatch(css, /\.primary-card\s*>\s*\.notices-wrapper\s*\{[^}]*position:\s*absolute/,
+      'and the stylesheet no longer positions it absolutely');
+    assert.doesNotMatch(css, /\.primary-card\s*>\s*\.settings-button-wrapper\s*\{[^}]*position:\s*absolute/,
+      'nor the gear');
+    assert.doesNotMatch(css, /\.primary-card \.status-heading-row\s*\{[^}]*padding-right:\s*62px/,
+      'the name line needs no corner reserved for the icons');
+
+    // They stay 32px icons, but the tap box is 44px: these are the only way
+    // into Notices and Settings on a phone.
+    const button = css.match(/\.settings-button\s*\{([^}]*)\}/)[1];
+    assert.match(button, /width:\s*44px/, 'the tap box is 44px wide');
+    assert.match(button, /height:\s*44px/, 'and 44px tall');
+    const close = css.match(/\.notices-card__close\s*\{([^}]*)\}/)[1];
+    assert.match(close, /width:\s*44px/, 'the notices close button is a full tap target too');
+  } finally {
+    w.close();
+  }
+});
+
+await test('the notices popover names itself, closes, and sizes to its content', async () => {
+  const w = mountCardOnly();
+  try {
+    const root = w.document.getElementById('root');
+    const H = w.HT;
+    w.ScheduleCard.mount(root, {
+      loading: false,
+      schedule: {
+        dateKey: H.todayKey(), dayType: null, details: null,
+        blocks: [{ id: 'b1', name: 'A Block', start: '08:00', end: '09:00' }],
+      },
+      now: H.parseBlockTime('08:30', H.parseDateKey(H.todayKey())),
+      friends: [H.normalizeFriend({ email: 'erin@example.com', name: 'Erin', grade: 11 })],
+      selectedFriend: 'erin@example.com',
+    });
+    const panel = root.querySelector('.notices-card');
+    assert.ok(panel, 'the bell has a panel');
+    assert.ok(panel.querySelector('.notices-card__title'), 'the panel has a title row');
+    assert.match(panel.querySelector('.notices-card__title').textContent, /Notices/);
+    const close = panel.querySelector('.notices-card__close');
+    assert.ok(close, 'and a close control');
+    assert.match(close.getAttribute('aria-label'), /Close/);
+
+    const bell = root.querySelector('.notices-button');
+    bell.click();
+    assert.equal(panel.hidden, false, 'the bell opens it');
+    close.click();
+    assert.equal(panel.hidden, true, 'the close button puts it away');
+    assert.equal(w.document.activeElement, bell, 'and focus returns to the bell');
+
+    // Its height follows the contents, with a scroll instead of a fixed box.
+    const css = readFileSync(repoPath('popup.css'), 'utf8');
+    const block = css.match(/\.notices-card\s*\{([^}]*)\}/)[1];
+    assert.match(block, /height:\s*auto/, 'height follows the content');
+    assert.match(block, /max-height:/, 'with a sensible ceiling');
+    assert.match(block, /overflow-y:\s*auto/, 'and a scroll past it');
+  } finally {
+    w.close();
+  }
+});
+
+await test('signed out, the sign-in prompt stands where the friends list would be', async () => {
+  setCookieJar('');
+  const page = mountPage({ frame: false, seed: { friends: [seeded], selectedFriend: seeded.email } });
+  await page.settle();
+  page.pokeRefresh();
+  await page.settle();
+
+  const doc = page.window.document;
+  const prompt = doc.querySelector('.friends-list .signin-prompt');
+  assert.ok(prompt, 'the prompt is in the friends section');
+  assert.match(prompt.textContent, /Sign in with Hilltoppers/, 'with a real button on it');
+  assert.match(prompt.textContent, /friends\u2019 schedules/, 'and one line about what an account gives you');
+  // The schedule itself is not blocked: the day card is still there.
+  assert.ok(doc.querySelector('.primary-card'), 'the schedule card still renders above it');
+  assert.equal(page.errors.length, 0, page.errors.join(' | '));
 });
 
 console.log(results.join('\n'));

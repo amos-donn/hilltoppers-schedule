@@ -92,12 +92,18 @@
       now: opts.now || new Date(),
       scheduleExpanded: Boolean(opts.scheduleExpanded),
       expandedBlockId: null,
-      expandedFriends: {}
+      expandedFriends: {},
+      // True when the page has asked and there is no account. Drives the one
+      // sign-in prompt, which stands where the friends list would be.
+      signedOut: Boolean(opts.signedOut)
     };
-    // Drawn on the empty state only, so an embedded card with no reachable
-    // account can offer sign-in instead of looking broken.
-    var emptyActionHtml = opts.emptyActionHtml || null;
-    var onEmptyAction = opts.onEmptyAction || null;
+    // The one sign-in prompt. The page supplies the line and the button; the
+    // card draws it in place of the friends list when signed out, and on the
+    // empty state, so a signed-out visitor is never left without a way in.
+    // (emptyActionHtml/onEmptyAction are the older names, still honoured so a
+    // cached page keeps working.)
+    var signInPromptHtml = opts.signInPromptHtml || opts.emptyActionHtml || null;
+    var onSignIn = opts.onSignIn || opts.onEmptyAction || null;
     var onOpenSettings = opts.onOpenSettings || null;
     // Told when the viewer answers the grade question, so the account can carry
     // the answer to their other devices. Optional: without it the card still
@@ -171,8 +177,14 @@
       }
       render();
     }
+    // The primary card heads itself with the person's name and identifier. The
+    // friend cards do not: their title and their accessible label carry the
+    // name only, so the address is never read out as if it were a title.
     function friendLabel(friend) {
       return friend.name ? friend.name + ' (' + friend.email + ')' : friend.email;
+    }
+    function friendDisplayName(friend) {
+      return friend.name || friend.email;
     }
     // The person the primary card belongs to: you, or the selected friend when
     // your own schedule is not available.
@@ -185,7 +197,33 @@
       return list.length > 0 ? list[0] : null;
     }
 
-    // The gear lives inside the status card (top-right) rather than above it.
+    /** The sign-in component, or null when the page did not supply one. */
+    function signInPromptNode() {
+      if (!signInPromptHtml) return null;
+      var html = typeof signInPromptHtml === 'function' ? signInPromptHtml() : signInPromptHtml;
+      if (!html) return null;
+      var box = el('div', { class: 'signin-prompt', html: html });
+      if (onSignIn) {
+        box.addEventListener('click', function (event) {
+          if (event.target.closest('button')) onSignIn();
+        });
+      }
+      return box;
+    }
+
+    // One header row inside the card padding: the name on the left, the bell
+    // and the gear on the right. The two controls used to be absolutely placed
+    // on the corner, where they sat on top of the name at every width; as flex
+    // siblings they cannot overlap it.
+    function cardHeader(headingText, blockKey) {
+      return el('div', { class: 'status-heading-row' }, [
+        el('p', { class: 'friend-heading', text: headingText || '' }),
+        blockKey ? el('span', { class: 'current-block-badge', text: blockKey + ' Block' }) : null,
+        el('div', { class: 'card-actions' }, [noticesAccount(), settingsButton()])
+      ]);
+    }
+
+    // The gear lives inside the status card's header row rather than above it.
     function settingsButton() {
       var wrapper = el('div', { class: 'settings-button-wrapper' }, [
         el('button', { class: 'settings-button', type: 'button', 'aria-label': 'Open settings', html: GEAR_SVG }),
@@ -239,7 +277,19 @@
       el('span', { class: 'hover-float-label settings-float-label', text: 'Notices' }),
       panel
     ]);
-    panel.append(list, footer);
+
+    // A title row with a way out. The panel used to have no close control, so
+    // the only way to put it away was to guess that a tap elsewhere worked.
+    var closeButton = el('button', {
+      type: 'button', class: 'notices-card__close',
+      'aria-label': 'Close notices', text: '\u00d7'
+    });
+    var head = el('div', { class: 'notices-card__head' }, [
+      el('p', { class: 'notices-card__title', text: 'Notices' }),
+      closeButton
+    ]);
+    panel.append(head, list, footer);
+    footer.hidden = true;
 
     var notices = [];
     var requests = { incoming: [], outgoing: [] };
@@ -446,6 +496,10 @@
       // for the sender, so without its own row it would appear nowhere.
       var entries = N.entries(notices, requests, grants);
       seen.hidden = notices.length === 0;
+      // The footer only exists to mark the list read, so with nothing to read
+      // it is not drawn at all (an empty footer made the panel taller than its
+      // one line of text).
+      footer.hidden = seen.hidden;
 
       if (!entries.length) {
         list.appendChild(el('p', { class: 'notices-card__empty', text: 'Nothing new.' }));
@@ -469,19 +523,35 @@
     // As a Topping the card sits in a frame a few hundred pixels wide, so the
     // popup is positioned inside the card rather than floating out of it: it
     // takes the card's width and starts inside its edge, never past either.
+    //
+    // It opens below the whole day card, not below the bell. Anchored to the
+    // button it covered the card's green progress bar; underneath the card it
+    // covers none of it and still reads as coming from the corner the bell is
+    // in. The height follows the contents, capped by the room left in the frame.
     function place() {
       var gutter = 12;
       var viewport = window.innerWidth || document.documentElement.clientWidth || 320;
-      var buttonBox = button.getBoundingClientRect();
+      var frameHeight = window.innerHeight || document.documentElement.clientHeight || 480;
+      var card = wrapper.closest('.primary-card') || wrapper.parentElement || wrapper;
+      var cardBox = card.getBoundingClientRect();
       var width = Math.min(300, Math.max(200, viewport - gutter * 2));
-      var left = Math.min(Math.max(buttonBox.right - width, gutter), viewport - gutter - width);
+      var right = cardBox.right || (viewport - gutter);
+      var bottom = cardBox.bottom || 0;
+      var left = Math.min(Math.max(right - width, gutter), viewport - gutter - width);
       panel.style.width = width + 'px';
       panel.style.left = Math.max(0, left) + 'px';
-      panel.style.top = Math.round(buttonBox.bottom + 6) + 'px';
-      panel.style.maxHeight = Math.max(180, (window.innerHeight || 480) - buttonBox.bottom - gutter * 2) + 'px';
+      panel.style.top = Math.round(bottom + 8) + 'px';
+      panel.style.maxHeight = Math.max(160, frameHeight - bottom - gutter * 2) + 'px';
     }
 
-    function close() { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); }
+    function close() {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      button.focus();
+    }
+
+    closeButton.addEventListener('click', function (event) { event.stopPropagation(); close(); });
 
     seen.addEventListener('click', function (event) {
       event.stopPropagation();
@@ -692,47 +762,45 @@
       var statusBlock = asking ? null : (status.currentBlock || status.nextBlock);
       var blockKey = statusBlock ? H.getBlockKey(statusBlock.name) : '';
 
-      var section = el('section', { class: 'status' }, [
-        el('div', { class: 'status-heading-row' }, [
-          el('p', { class: 'friend-heading', text: headingText }),
-          blockKey ? el('span', { class: 'current-block-badge', text: blockKey + ' Block' }) : null
-        ]),
+      // The header row carries the bell and the gear, which are real buttons,
+      // so the tap target that folds the day is the body under it. Keeping them
+      // apart means no control is nested in another, and neither icon toggles
+      // the day as a side effect.
+      var body = el('div', { class: 'status-body' }, [
         asking ? gradePrompt() : statusBody(owner, status)
       ]);
+      var section = el('section', { class: 'status' }, [cardHeader(headingText, blockKey), body]);
 
       // The lunch-wave countdown used to live on the "Schedule" button. The day
       // list now appears under a whole-card tap, so the note moves onto the
       // card body where it stays visible whether the day is open or folded.
       var note = asking ? null : lunchCountdown(owner, status.currentBlock);
-      if (note) section.appendChild(el('p', { class: 'schedule-note', text: note }));
+      if (note) body.appendChild(el('p', { class: 'schedule-note', text: note }));
 
       if (progressBar) {
         var fill = el('div', { class: 'progress-bar-fill', style: { width: (progressBar.percent * 100) + '%' } });
         var span = progressSpan(filtered, status.currentBlock, status.nextBlock);
         if (span.fixed === undefined) trackProgress(fill, span.startMs, span.endMs);
-        section.appendChild(el('div', { class: 'progress-bar-container' + (progressBar.isBreak ? ' progress-break' : '') }, [
+        body.appendChild(el('div', { class: 'progress-bar-container' + (progressBar.isBreak ? ' progress-break' : '') }, [
           el('div', { class: 'progress-bar-labels' }, [el('span', { text: progressBar.startLabel }), el('span', { text: progressBar.endLabel })]),
           el('div', { class: 'progress-bar-track' }, [fill])
         ]));
       }
 
-      // The card body carries the whole tap target: tapping anywhere on the
-      // status area toggles the day either way, so the separate "Schedule"
-      // button is gone. The gear is pulled out to sit beside the card rather
-      // than inside the tap target, which keeps it reachable on its own (a
-      // button inside a button is not) and stops it toggling the day. The
-      // lunch-wave row is a tap target of its own and lives in the day list
-      // below, out of this handler's reach.
-      var card = el('div', { class: 'primary-card' }, [noticesAccount(), settingsButton(), section]);
+      // The body carries the whole tap target: tapping anywhere on the status
+      // area toggles the day either way, so the separate "Schedule" button is
+      // gone. The lunch-wave row is a tap target of its own and lives in the
+      // day list below, out of this handler's reach.
+      var card = el('div', { class: 'primary-card' }, [section]);
       // While the grade is being asked the body is not a tap target: the four
       // answers are the only thing to do with it.
       if (!asking) {
-        section.classList.add('is-tappable');
-        section.setAttribute('role', 'button');
-        section.setAttribute('tabindex', '0');
-        section.setAttribute('aria-expanded', String(state.scheduleExpanded));
-        section.addEventListener('click', function () { toggleDay(); });
-        section.addEventListener('keydown', function (event) {
+        body.classList.add('is-tappable');
+        body.setAttribute('role', 'button');
+        body.setAttribute('tabindex', '0');
+        body.setAttribute('aria-expanded', String(state.scheduleExpanded));
+        body.addEventListener('click', function () { toggleDay(); });
+        body.addEventListener('keydown', function (event) {
           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDay(); }
         });
 
@@ -750,7 +818,17 @@
     // their whole day.
     function renderFriends() {
       var list = state.friends || [];
-      if (list.length === 0) return null;
+      // Signed out, the sign-in prompt stands where this list would be. With
+      // link-added friends already here it sits above them instead, so nobody
+      // loses a list they already have.
+      var prompt = state.signedOut ? signInPromptNode() : null;
+      if (list.length === 0) {
+        if (!prompt) return null;
+        return el('section', { class: 'friends-list' }, [
+          el('p', { class: 'friends-heading', text: "Friends' Schedules" }),
+          prompt
+        ]);
+      }
 
       var cards = list.map(function (friend) {
         var filtered = ownerBlocks(friend);
@@ -789,7 +867,7 @@
         head.setAttribute('role', 'button');
         head.setAttribute('tabindex', '0');
         head.setAttribute('aria-expanded', String(expanded));
-        head.setAttribute('aria-label', 'Show ' + friendLabel(friend) + "'s schedule");
+        head.setAttribute('aria-label', 'Show ' + friendDisplayName(friend) + "'s schedule");
         var toggle = function () {
           state.expandedFriends[friend.email] = !expanded;
           state.selectedFriend = friend.email;
@@ -812,35 +890,21 @@
 
       return el('section', { class: 'friends-list' }, [
         el('p', { class: 'friends-heading', text: "Friends' Schedules" }),
+        prompt,
         el('ul', { class: 'friend-cards' }, cards)
       ]);
     }
 
     function renderEmpty() {
       if (state.loading) return renderSkeleton();
-      var action = null;
-      if (emptyActionHtml) {
-        var html = typeof emptyActionHtml === 'function' ? emptyActionHtml() : emptyActionHtml;
-        if (html) {
-          action = el('div', { class: 'empty-action', html: html });
-          if (onEmptyAction) {
-            action.addEventListener('click', function (event) {
-              if (event.target.closest('button')) onEmptyAction();
-            });
-          }
-        }
-      }
       return el('main', { class: 'popup' }, [
         el('section', { class: 'status' }, [
-          el('div', { class: 'status-heading-row' }, [
-            el('p', { class: 'friend-heading', text: 'No friends yet' }),
-            noticesAccount(), settingsButton()
-          ]),
+          cardHeader('No friends yet'),
           el('div', { class: 'status-ended' }, [
             el('h2', { text: 'Get a life.' }),
             el('p', { text: 'Open settings to add one.' })
           ]),
-          action
+          signInPromptNode()
         ])
       ]);
     }

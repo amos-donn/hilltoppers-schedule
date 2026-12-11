@@ -1,7 +1,10 @@
 /* Social web: a quiet, sage connection atlas that fills its tab. It is the
    surface itself, not a card, and every control floats over the map. */
 body.social-web-open { overflow: hidden; }
-body.social-web-open .dashboard__content { max-width: none; padding: 0; min-height: 0; }
+/* The map is the one panel that fills the window, so its column goes back to
+   stretching. Top-aligning it would leave a percentage height with nothing to
+   resolve against, and the map (and its prompt) collapsed to zero height. */
+body.social-web-open .dashboard__content { max-width: none; padding: 0; min-height: 0; align-self: stretch; }
 body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 100%; min-height: 0; }
 .social-web { position: relative; height: 100%; padding: 0; border: 0; border-radius: 0; background-color: #f3f6ed; background-image: radial-gradient(#d4ddc9 1px, transparent 1px); background-size: 22px 22px; box-shadow: none; }
 .social-web__workspace { position: absolute; inset: 0; }
@@ -10,7 +13,7 @@ body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 1
    so the browser would have to re-blur the redrawn map underneath them on every
    frame of a drag. Both backgrounds are almost opaque anyway, so the blur cost
    bought nothing visible. */
-.social-web__toolbar { position: absolute; top: 16px; left: 16px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 32px); margin: 0; padding: 8px; border: 1px solid #d8e0d0; border-radius: 12px; background: #ffffffd9; }
+.social-web__toolbar { position: absolute; top: 16px; left: 16px; z-index: 3; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 32px); margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-card); background: #ffffffd9; }
 .social-web__toolbar output { min-width: 45px; text-align: center; color: var(--muted); font-size: 12px; }
 .social-web__find { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; color: var(--muted); font-size: 12px; }
 .social-web__canvas { position: absolute; inset: 0; overflow: hidden; background-color: #f3f6ed; background-image: radial-gradient(#d4ddc9 1px, transparent 1px); background-size: 22px 22px; cursor: grab; touch-action: none; user-select: none; }
@@ -46,12 +49,12 @@ body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 1
 .social-web__node.is-selected .social-web__initials, .social-web__node:focus-visible .social-web__initials { fill: white; }
 .social-web__label { fill: #344a34; font-size: 12px; text-anchor: middle; paint-order: stroke; stroke: #f3f6ed; stroke-width: 5px; stroke-linejoin: round; }
 .social-web__node.is-muted, .social-web__edge.is-muted { opacity: .16; }
-.social-web__details { position: absolute; left: 50%; bottom: 16px; z-index: 3; max-width: min(560px, calc(100% - 32px)); padding: 12px 16px; border-radius: 12px; background: #f3f6edf2; border: 1px solid #d8e0d0; color: #456344; font-size: 13px; overflow-wrap: anywhere; box-shadow: 0 8px 18px rgba(15, 17, 21, .08); transform: translateX(calc(-50% + var(--details-x, 0px))) translateY(var(--details-y, 0px)); }
+.social-web__details { position: absolute; left: 50%; bottom: 16px; z-index: 3; max-width: min(560px, calc(100% - 32px)); padding: 12px 16px; border-radius: var(--radius-card); background: #f3f6edf2; border: 1px solid #d8e0d0; color: #456344; font-size: 13px; overflow-wrap: anywhere; box-shadow: 0 8px 18px rgba(15, 17, 21, .08); transform: translateX(calc(-50% + var(--details-x, 0px))) translateY(var(--details-y, 0px)); }
 /* The strip along the top of the card is its handle: a white bar with the six
    dots, so the card can be pulled off the part of the map it is covering. The
    place it is put is kept in the two custom properties above, which is why it
    holds from one person to the next. */
-.social-web__grip { display: flex; align-items: center; justify-content: center; margin: -12px -16px 8px; padding: 7px 0; border-radius: 11px 11px 0 0; border-bottom: 1px solid #e6ece0; background: #ffffff; color: #9dad96; cursor: grab; touch-action: none; user-select: none; }
+.social-web__grip { display: flex; align-items: center; justify-content: center; margin: -12px -16px 8px; padding: 7px 0; border-radius: var(--radius-card) var(--radius-card) 0 0; border-bottom: 1px solid #e6ece0; background: #ffffff; color: #9dad96; cursor: grab; touch-action: none; user-select: none; }
 .social-web__grip:active { cursor: grabbing; color: #6f8a63; }
 .social-web__grip svg { display: block; width: 18px; height: 10px; fill: currentColor; }
 .social-web__details p { margin: 6px 0 0; line-height: 1.5; }
@@ -67,8 +70,8 @@ body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 1
 .social-web__people { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .social-web__person {
   padding: 3px 10px;
-  border: 1px solid #dde3d8;
-  border-radius: 999px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
   background: #eef1eb;
   color: #33473a;
   font: inherit;
@@ -78,7 +81,7 @@ body.social-web-open #panel-social-web:not([hidden]) { display: block; height: 1
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
-.social-web__person:hover { background: #e5eadf; border-color: #ccd5c3; }
+.social-web__person:hover { background: #e5eadf; border-color: #c6d2c2; }
 .social-web__person:focus-visible { outline: 3px solid #78a88c; outline-offset: 2px; }
 .social-web__details[hidden] { display: none; }
 /* While the card is pulled it gets its own layer, so moving it does not repaint
@@ -139,7 +142,7 @@ body.is-booting #topbar-text { display: none; }
   width: 320px;
   max-width: 100%;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
 }
 
 /* A checkbox and its label, at the row's height. */
@@ -148,11 +151,11 @@ body.is-booting #topbar-text { display: none; }
 .class-settings__loading-toggle .skeleton--toggle { width: 188px; height: 14px; }
 
 /* The Replay the tour button, at the button's own size. */
-.class-settings__loading .skeleton--button { width: 128px; height: 36px; border-radius: 9px; }
+.class-settings__loading .skeleton--button { width: 128px; height: 36px; border-radius: var(--radius-control); }
 
 /* The map's status is a pill once there is something to say; until then it is
    the pill's own shape, waiting. */
-body.is-booting .social-web__status:empty { display: block; box-sizing: border-box; width: 190px; height: 38px; padding: 0; overflow: hidden; border: 1px solid #e2e8dd; background: #e9efe4; }
+body.is-booting .social-web__status:empty { display: block; box-sizing: border-box; width: 190px; height: 38px; padding: 0; overflow: hidden; border: 1px solid var(--border); background: #e9efe4; }
 body.is-booting .social-web__status:empty::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .8), transparent); transform: translateX(-100%); animation: skeleton-sweep 1.3s ease-in-out infinite; }
 @media (max-width: 900px) {
   .social-web__toolbar { right: 16px; }
@@ -174,9 +177,10 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
   align-items: center;
   gap: 8px;
   padding: 9px 15px;
-  border: 1px solid #d8e0d0;
-  border-radius: 999px;
-  background: #ffffff;
+  /* The page's quiet button weight, not a bordered pill of its own. */
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: #456344;
   font: inherit;
   font-size: 13px;
@@ -186,7 +190,7 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.search-card__toggle:hover { background: #f3f7ee; border-color: #c9d5c0; }
+.search-card__toggle:hover { background: #f3f7ee; border-color: #c6d2c2; }
 .search-card.is-open .search-card__toggle { visibility: hidden; }
 
 .search-card__panel {
@@ -196,8 +200,8 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
   z-index: 6;
   width: min(320px, calc(100vw - 48px));
   padding: 6px;
-  border: 1px solid #dde4d6;
-  border-radius: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   background: #ffffff;
   box-shadow: 0 20px 44px rgba(24, 38, 22, 0.18), 0 2px 6px rgba(24, 38, 22, 0.07);
   animation: search-card-open 0.16s ease-out;
@@ -251,8 +255,8 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
 .search-card__go {
   flex: none;
   padding: 6px 11px;
-  border: 1px solid #d8e0d0;
-  border-radius: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
   background: #f4f7ef;
   color: #456344;
   font: inherit;
@@ -279,7 +283,7 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
   width: 100%;
   padding: 9px 11px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: #2c3d25;
   font: inherit;
@@ -326,6 +330,10 @@ body.is-booting .social-web__status:empty::after { content: ""; position: absolu
   --accent: #577962;
   --accent-muted: #e7eee0;
   --danger: #995445;
+  /* Two radii and one border colour for the whole site: a control (button,
+     input, select) and a card. Nothing else is rounded by hand. */
+  --radius-control: 8px;
+  --radius-card: 12px;
   background: var(--bg);
   color: var(--text);
 }
@@ -379,7 +387,7 @@ body, html {
   gap: 7px;
   padding: 9px 16px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -625,6 +633,10 @@ body, html {
   padding: 40px 44px 56px;
   min-width: 0;
   max-width: 1040px;
+  /* Top-aligned like the sidebar: a short panel used to be pulled into the
+     middle of the screen, which is what put the Notices heading far down the
+     page while its nav sat at the top. */
+  align-self: start;
   outline: none;
 }
 
@@ -646,7 +658,14 @@ body, html {
 .dashboard__header.is-hidden { display: none; }
 .dashboard__header-actions { display: flex; align-items: center; gap: 12px; }
 
-.dashboard__panel { display: grid; gap: 20px; }
+.dashboard__panel {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  /* One stable floor for every tab, so switching between a one-line panel and
+     a long one does not make the page jump. */
+  min-height: 320px;
+}
 .dashboard__panel > * { margin: 0; }
 
 /* One rhythm inside a panel, so a section built from several cards (Account)
@@ -676,8 +695,10 @@ body, html {
   max-width: 320px;
   padding: 9px 34px 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background-color: var(--surface-muted);
+  border-radius: var(--radius-control);
+  /* The same white field as a text input. A pale green fill next to a white
+     one read as two kinds of control. */
+  background-color: var(--surface);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 256 256' fill='%236b7a6e'%3E%3Cpath d='M213.66,101.66l-80,80a8,8,0,0,1-11.32,0l-80-80A8,8,0,0,1,53.66,90.34L128,164.69l74.34-74.35a8,8,0,0,1,11.32,11.32Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
@@ -708,8 +729,8 @@ body, html {
   width: 100%;
   padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-muted);
+  border-radius: var(--radius-control);
+  background: var(--surface);
   color: var(--text);
   font-family: inherit;
   font-size: 14px;
@@ -741,8 +762,8 @@ body, html {
   margin: 6px 0 0;
   padding: 6px;
   list-style: none;
-  border: 1px solid #d8e0d0;
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
   background: #ffffff;
   box-shadow: 0 20px 44px rgba(24, 38, 22, 0.18);
 }
@@ -897,10 +918,82 @@ body, html {
 .dashboard .class-settings__icon-button { background: var(--surface); }
 .dashboard .class-settings__table input[type='text'] { background: var(--surface); }
 
+/* Every friend card is the same height and the same shape. The name is one
+   line at one size and is cut with an ellipsis; the grade and lunch sit under
+   it in quiet text, and so does the sentence that replaces the old grey "No
+   access" pill. The floor is tall enough for that third line, so a card with
+   it is no taller than a card without. */
+.dashboard .class-settings__friend-row {
+  min-height: 92px;
+  border-color: var(--border);
+  border-radius: var(--radius-card);
+}
+
+.dashboard .class-settings__friend-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 3px;
+}
+
+.dashboard .class-settings__friend-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.dashboard .class-settings__friend-note { font-size: 12px; }
+
+/* --- the sign-in prompt ------------------------------------------------- */
+
+/* One component, in Notices, in the Social web and on the card page: one line
+   about what an account gives you, and the real sign-in button. */
+.signin-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.signin-prompt__text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* The Social web is a full-window canvas, so the prompt stands in the middle
+   of it rather than at the top-left corner of an empty map. */
+.signin-prompt--float {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: calc(100% - 48px);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 8px 18px rgba(15, 17, 21, 0.08);
+}
+
 /* --- narrow widths ------------------------------------------------------ */
 
 @media (max-width: 900px) {
-  .dashboard { grid-template-columns: minmax(0, 1fr); }
+  /* The stacked layout is two rows: the header above, and the content filling
+     what is left. Without this the extra height was shared between the two
+     rows, so a short panel started halfway down the page and left a dead band
+     under the nav. */
+  .dashboard {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max-content minmax(0, 1fr);
+  }
 
   .dashboard__sidebar {
     position: static;
@@ -931,8 +1024,31 @@ body, html {
   }
   .dashboard__brand small { text-align: left; }
 
-  .dashboard__nav { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
-  .dashboard__tab { width: auto; }
+  /* One row at phone widths. Wrapping put "Social web" on a line of its own
+     and made the nav 195px tall before any content; it now scrolls sideways
+     inside a capped height instead. */
+  .dashboard__nav {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    width: 100%;
+    max-height: 52px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dashboard__nav::-webkit-scrollbar { display: none; }
+  .dashboard__tab {
+    width: auto;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    max-height: 44px;
+    padding: 9px 12px;
+  }
+  .dashboard__tab svg { width: 16px; height: 16px; }
   .dashboard__indicator { display: none; }
 
   .dashboard__bottom {
@@ -970,7 +1086,7 @@ body, html {
   overflow: auto;
   padding: 22px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--text);
   box-sizing: border-box;
@@ -1023,7 +1139,7 @@ body, html {
   overflow: auto;
   padding: 22px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--text);
   box-sizing: border-box;
@@ -1069,7 +1185,7 @@ body, html {
   gap: 12px;
   padding: 9px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--surface-muted);
 }
 
@@ -1246,7 +1362,7 @@ body, html {
   width: max-content;
   box-sizing: border-box;
   padding: 18px 20px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   border: 1px solid var(--border);
   background: var(--surface);
   box-shadow: 0 18px 40px rgba(36, 60, 50, 0.22);
@@ -1305,7 +1421,7 @@ body, html {
   align-items: center;
   justify-content: center;
   padding: 8px 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   font-family: inherit;
   font-size: 13px;
