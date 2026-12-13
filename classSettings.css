@@ -699,11 +699,10 @@ body, html {
 
 .class-settings__friend-list {
   display: grid;
-  /* Cards were packed too tightly. Match the rhythm the extension's own
-     repeated rows use (see classSettings' .class-settings__table-row): 16px
-     between cards, 16px/20px of interior padding, 12px radius. */
-  gap: 16px;
-  margin-top: 16px;
+  /* One list of cards: a small gap between them and enough padding inside each
+     to tap, without the tall, airy rows of the earlier pass. */
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .class-settings__friend-row {
@@ -711,7 +710,7 @@ body, html {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 10px 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-muted);

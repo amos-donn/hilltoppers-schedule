@@ -147,9 +147,12 @@ await test('the page never claims you are signed out before it has asked', async
   // answers. It may not already say "not signed in", and it may not already
   // offer to sign out, or a signed-in visitor watches both be taken back.
   assert.match(html, /<body class="is-booting">/, 'the page starts in its loading state');
-  assert.match(html, /id="topbar-auth" hidden>Sign out/, 'the sign-out button waits for the answer');
-  assert.match(html, /<p class="dashboard__account-note" id="topbar-text"><\/p>/,
-    'the sidebar account line is empty until it is known');
+  // The sidebar is sections only now. Sign out lives inside the signed-in
+  // card, so there is no sidebar account line to guess about.
+  assert.doesNotMatch(html, /dashboard__bottom|topbar-auth|topbar-text/,
+    'the sidebar carries no account block');
+  assert.match(html, /<div id="account-signed-in" hidden>[\s\S]*?id="account-signout"[^>]*>Sign out</,
+    'the sign-out button sits in the Account card');
   assert.match(html, /<p id="social-web-status"[^>]*><\/p>/,
     'the map does not guess "sign in" at a signed-in visitor either');
   assert.doesNotMatch(html, /Sign in to explore the Social web/, 'that sentence is no longer markup');
@@ -173,7 +176,7 @@ await test('every id in the page is unique', async () => {
 await test('signed out, the page offers sign-in and hides account panels', async () => {
   assert.equal($('account-signed-out').hidden, false);
   assert.equal($('account-signed-in').hidden, true);
-  assert.equal($('topbar-auth').hidden, true, 'the sidebar only offers sign-out when there is an account');
+  assert.equal($('topbar-auth'), null, 'the sidebar has no sign-out control any more');
   assert.match($('signin-open').textContent, /Sign in with Hilltoppers/,
     'the green button names who handles the account');
   // The form lives in the popup, which is closed until the button is pressed.
@@ -228,7 +231,8 @@ await test('signing in reveals every account section', async () => {
 
   assert.equal($('account-signed-in').hidden, false, 'the signed-in card shows');
   assert.equal($('account-signed-out').hidden, true);
-  assert.equal($('topbar-auth').hidden, false, 'the sidebar now offers sign-out');
+  assert.ok($('account-signed-in').contains($('account-signout')),
+    'the Account card offers sign-out');
   assert.equal($('notices-panel').hidden, false);
   assert.equal($('danger-panel').hidden, false);
   // Identity is text, not a box: there is nothing here to type in.
@@ -237,6 +241,37 @@ await test('signing in reveals every account section', async () => {
   assert.equal($('account-email').textContent, 'alice@example.org', 'the email is shown');
   assert.equal($('visibility').value, 'public', 'new accounts default to public');
   assert.equal($('auto-grant').checked, false, 'auto-grant defaults off');
+});
+
+await test('a broken listener or Social web call still leaves the page out of its boot state', async () => {
+  // The reported hang: the boot state and the Account skeleton were cleared
+  // only inside renderAccount, which account.js calls behind a try/catch. One
+  // throw, and the page stayed a skeleton with nothing in the console.
+  //
+  // Its own page, so the broken listener cannot follow the tests after it.
+  const p = mountPage({ storage: { settingsTourSeen: 1 } });
+  await signInAs('sub-boot-guard', 'guard@example.org', 'Guard');
+  await p.window.HTAccount.refresh();
+  await p.settle();
+
+  let ran = false;
+  p.window.HTAccount.onAuthChange(() => { throw new Error('a broken listener'); });
+  p.window.HTAccount.onAuthChange(() => { ran = true; });
+
+  const original = p.window.HTSocialWeb.setAccount;
+  p.window.HTSocialWeb.setAccount = () => { throw new Error('the panel is broken'); };
+  try {
+    await p.window.HTAccount.refresh();
+    await p.settle();
+    assert.ok(ran, 'the listener after the broken one still ran');
+    assert.equal(p.window.document.body.classList.contains('is-booting'), false,
+      'the boot state is gone even though the Social web threw');
+    assert.equal(p.$('account-loading').hidden, true, 'the Account skeleton is gone');
+    assert.equal(p.$('account-signed-in').hidden, false, 'and the account card itself rendered');
+  } finally {
+    p.window.HTSocialWeb.setAccount = original;
+    p.dom.window.close();
+  }
 });
 
 await test('the sign-in form hands an ID token to the Worker and starts a session', async () => {
@@ -311,32 +346,35 @@ await test('auth.js exposes every method the page and account.js call', async ()
   assert.match(w.HTAuth.CONFIG.appId, /:web:/, 'the web appId, not the iOS one');
 });
 
-await test('the visibility dropdown opens, chooses and writes through to the account', async () => {
-  // The control is the page's own list, not a select, so the click path is what
-  // has to reach the account: open it, pick a row, and the value and the save
-  // both follow.
-  const button = $('visibility-button');
-  const list = $('visibility-list');
-  const option = (value) => list.querySelector(`[data-value="${value}"]`);
+await test('the visibility select saves the choice to the account', async () => {
+  // A native select: the browser owns the menu, the arrow and the keyboard, so
+  // what the page has to get right is the value and the save.
+  const select = $('visibility');
+  assert.equal(select.tagName, 'SELECT', 'the control is a native select');
+  assert.equal(select.value, 'public', 'a new account is public');
+  assert.deepEqual([...select.options].map((option) => option.value), ['public', 'private']);
+  assert.match(select.options[0].textContent, /^Public/);
+  assert.match(select.options[0].textContent, /discoverable by search \(default\)$/,
+    'the option says it is the default');
+  assert.match(select.options[1].textContent, /^Private/);
+  assert.match(select.options[1].textContent, /only people I give my ID to$/);
 
-  assert.equal(list.hidden, true, 'the list starts closed');
-  button.dispatchEvent(new window.Event('click'));
-  assert.equal(list.hidden, false, 'clicking the button opens the list');
-  assert.equal(button.getAttribute('aria-expanded'), 'true', 'and says it is open');
-
-  option('private').dispatchEvent(new window.Event('click', { bubbles: true }));
+  select.value = 'private';
+  select.dispatchEvent(new window.Event('change'));
   await settle();
-  assert.equal($('visibility').value, 'private', 'choosing a row sets the value');
-  assert.equal(list.hidden, true, 'and closes the list');
-  assert.equal(option('private').getAttribute('aria-selected'), 'true', 'the row is marked chosen');
-  assert.match($('visibility-button-text').textContent, /^Private/, 'and the button shows the choice');
   assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 0, 'the choice reached the account');
 
+  // A fresh render of the account puts the stored value back in the control.
+  await window.HTAccount.refresh();
+  await settle();
+  assert.equal(select.value, 'private', 'the control shows what the account holds');
+
   // Back to public, which is where the tests around this one expect Alice.
-  button.click();
-  option('public').dispatchEvent(new window.Event('click', { bubbles: true }));
+  select.value = 'public';
+  select.dispatchEvent(new window.Event('change'));
   await settle();
   assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 1);
+  assert.equal(select.value, 'public');
 });
 
 await test('the auto-grant toggle writes through to the account, both ways', async () => {
@@ -895,14 +933,14 @@ await test('marking notices read clears the new badge', async () => {
   assert.equal($('notices-tab-badge').hidden, true, 'the Notices tab marker clears too');
 });
 
-await test('the sidebar sign-out returns the page to the signed-out state and takes local data with it', async () => {
+await test('the Account sign-out returns the page to the signed-out state and takes local data with it', async () => {
   // Dave's card was filled from Carol's grant. None of it may stay behind in a
   // shared browser for the next student, who would inherit courses they never
   // chose.
   const before = JSON.parse(window.localStorage.getItem('friends') || '[]');
   assert.ok(before.length > 0, 'the account has local card data to clear');
 
-  $('topbar-auth').dispatchEvent(new window.Event('click'));
+  $('account-signout').dispatchEvent(new window.Event('click'));
   await settle();
   assert.equal($('account-signed-out').hidden, false);
   assert.equal($('account-signed-in').hidden, true);
@@ -2090,10 +2128,17 @@ await test('a friend card is titled with the name alone and says what no access 
     .some((item) => /Remove from card/.test(item.textContent)),
     'the actions are still in the menu, in words');
 
-  // One height for every card, and a title that cannot wrap to a second line.
+  // A card is only as tall as its text, and the title cannot wrap to a second
+  // line. The fixed 92px floor made every card look bloated.
   const css = readFileSync(repoPath('dashboard.css'), 'utf8');
-  assert.match(css, /\.dashboard \.class-settings__friend-row\s*\{[^}]*min-height:\s*\d+px/,
-    'the cards share one minimum height');
+  const rowRule = css.match(/\.dashboard \.class-settings__friend-row\s*\{([^}]*)\}/)[1];
+  assert.doesNotMatch(rowRule, /min-height/, 'no fixed height floor on a friend card');
+  const base = readFileSync(repoPath('classSettings.css'), 'utf8');
+  const baseRow = base.match(/\.class-settings__friend-row\s*\{([^}]*)\}/)[1];
+  assert.match(baseRow, /padding:\s*10px 16px/, 'the card carries a small vertical padding');
+  assert.match(baseRow, /border-radius:\s*12px/, 'and keeps its 12px radius');
+  const list = base.match(/\.class-settings__friend-list\s*\{([^}]*)\}/)[1];
+  assert.match(list, /gap:\s*10px/, 'the cards sit close together');
   const nameRule = css.match(/\.dashboard \.class-settings__friend-name\s*\{([^}]*)\}/)[1];
   assert.match(nameRule, /white-space:\s*nowrap/, 'the name is one line');
   assert.match(nameRule, /text-overflow:\s*ellipsis/, 'cut with an ellipsis');
