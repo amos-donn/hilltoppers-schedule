@@ -151,13 +151,16 @@
     // dim the whole page instead of cutting a hole.
     var centered = el('div', 'tour__scrim-full');
     centered.hidden = true;
-    centered.addEventListener('click', function () { stop(); });
+    // Clicking the dimmed page is a deliberate leave, so it counts as seen.
+    // Anything else would bring the tour back on the next refresh for someone
+    // who already got rid of it.
+    centered.addEventListener('click', function () { stop(true); });
     root.appendChild(centered);
 
     // Catches clicks on the dimmed page so a stray click cannot reach the
     // thing the tour is pointing at.
     var scrim = el('div', 'tour__scrim');
-    scrim.addEventListener('click', function () { stop(); });
+    scrim.addEventListener('click', function () { stop(true); });
     root.appendChild(scrim);
 
     // The hole. Its box-shadow is what dims the rest of the page, so it does
@@ -191,7 +194,7 @@
     var skip = el('button', 'tour__skip', 'Skip tour');
     skip.type = 'button';
     skip.id = 'tour-skip';
-    skip.addEventListener('click', function () { stop(); });
+    skip.addEventListener('click', function () { stop(true); });
     foot.appendChild(skip);
 
     var nav = el('div', 'tour__nav');
@@ -243,7 +246,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      stop();
+      stop(true);
       return;
     }
     if (event.key === 'ArrowRight') {
@@ -512,8 +515,17 @@
     els.next.focus();
   }
 
-  /** Hide the tour. Only a completed run is remembered. */
-  function stop(completed) {
+  /**
+   * Hide the tour.
+   *
+   * `remembered` says the visitor is done with it, and covers every way of
+   * leaving on purpose: Done, Skip tour, Escape, and a click on the dimmed
+   * page. A run that stops itself because a step vanished -- its target is
+   * missing or hidden, as when a signed-out visitor never reached the account
+   * steps -- passes nothing, so it is not stored and plays again when the
+   * targets are there.
+   */
+  function stop(remembered) {
     if (!running) return;
     running = false;
     if (els.root) {
@@ -522,7 +534,7 @@
       els.hole.hidden = true;
       els.centered.hidden = true;
     }
-    if (completed) remember();
+    if (remembered) remember();
     // Hand focus back so a keyboard user is not dropped at the top of the page.
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
     lastFocus = null;

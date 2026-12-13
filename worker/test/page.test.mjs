@@ -1942,23 +1942,53 @@ await test('a step that switches tab moves the page to it first', async () => {
   t.window.HTTour.stop();
 });
 
-await test('Escape and Skip both leave, and only a completed run is remembered', async () => {
-  // Start from a visitor who has never seen the tour, so "not remembered yet"
-  // is the honest starting state.
-  const t = mountPage({ storage: { settingsTourSeen: 1 } });
-  t.window.localStorage.removeItem('settingsTourSeen');
-  t.window.HTTour.start();
+await test('leaving the tour on purpose is remembered, so a refresh does not bring it back', async () => {
+  // The reported bug: Skip left no flag, so the tour came back on every load.
+  const skipped = mountPage({ storage: { settingsTourSeen: 1 } });
+  skipped.window.localStorage.removeItem('settingsTourSeen');
+  skipped.window.HTTour.start();
+  assert.equal(skipped.window.HTTour.isRunning(), true, 'the tour is up to skip');
+  skipped.$('tour-skip').click();
+  assert.equal(skipped.window.HTTour.isRunning(), false, 'Skip leaves the tour');
+  assert.equal(skipped.window.localStorage.getItem('settingsTourSeen'), '1',
+    'Skip is remembered');
 
-  t.window.document.dispatchEvent(new t.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(t.window.HTTour.isRunning(), false, 'Escape leaves the tour');
-  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), null,
-    'leaving early does not mark it seen, so it can be replayed');
+  // A cold load with that stored flag is what a refresh looks like.
+  const reloaded = mountPage({ storage: { settingsTourSeen: 1 } });
+  await signInAs('sub-tour-skip', 'skip@example.org', 'Skip');
+  await reloaded.window.HTAccount.refresh();
+  await reloaded.settle();
+  assert.equal(reloaded.window.HTTour.isRunning(), false,
+    'the next load does not show the tour again');
 
-  t.window.HTTour.start();
-  t.$('tour-skip').click();
-  assert.equal(t.window.HTTour.isRunning(), false, 'Skip leaves too');
-  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), null,
-    'skipping is not finishing');
+  // Every other deliberate way out is remembered the same way.
+  const escaped = mountPage({ storage: { settingsTourSeen: 1 } });
+  escaped.window.localStorage.removeItem('settingsTourSeen');
+  escaped.window.HTTour.start();
+  escaped.window.document.dispatchEvent(new escaped.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(escaped.window.HTTour.isRunning(), false, 'Escape leaves the tour');
+  assert.equal(escaped.window.localStorage.getItem('settingsTourSeen'), '1',
+    'Escape is remembered');
+
+  const dimmed = mountPage({ storage: { settingsTourSeen: 1 } });
+  dimmed.window.localStorage.removeItem('settingsTourSeen');
+  dimmed.window.HTTour.start();
+  dimmed.$('tour').querySelector('.tour__scrim-full').click();
+  assert.equal(dimmed.window.HTTour.isRunning(), false, 'a click on the dimmed page leaves');
+  assert.equal(dimmed.window.localStorage.getItem('settingsTourSeen'), '1',
+    'clicking the dimmed page is remembered too');
+
+  // A stop that is not the visitor's choice -- a step whose target is missing
+  // or hidden, as for a signed-out visitor -- must not count as done, so the
+  // real tour still plays once the target is there.
+  const bailed = mountPage({ storage: { settingsTourSeen: 1 } });
+  bailed.window.localStorage.removeItem('settingsTourSeen');
+  bailed.window.HTTour.start();
+  assert.equal(bailed.window.HTTour.isRunning(), true, 'the tour is up before the bail-out');
+  bailed.window.HTTour.stop();
+  assert.equal(bailed.window.HTTour.isRunning(), false, 'the bail-out closes it');
+  assert.equal(bailed.window.localStorage.getItem('settingsTourSeen'), null,
+    'a bail-out for a missing target is not remembered');
 });
 
 await test('the Replay button in Account brings the tour back', async () => {
@@ -1974,6 +2004,13 @@ await test('the Replay button in Account brings the tour back', async () => {
   assert.equal(t.window.HTTour.isRunning(), true, 'clicking it starts the tour');
   assert.equal(t.$('tour-count').textContent, 'Step 1 of ' + t.window.HTTour.steps().length,
     'from the beginning');
+
+  // Replay still works after a skip has stored the flag.
+  t.$('tour-skip').click();
+  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), '1',
+    'skipping the replay stores the flag again');
+  t.$('tour-replay').click();
+  assert.equal(t.window.HTTour.isRunning(), true, 'and Replay brings it back again');
 
   t.window.HTTour.stop();
 });
