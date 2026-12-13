@@ -774,6 +774,9 @@ body, html {
   border-radius: 8px;
   color: var(--text);
   font-size: 14px;
+  /* The field group around this list inherits 600, so the unselected row states
+     the normal weight and the selected one is the heavier of the two. */
+  font-weight: 500;
   cursor: pointer;
 }
 
