@@ -718,7 +718,8 @@ body, html {
 
 /* A list this page draws, in the same form as the Friends search list: a white
    panel with its own border, shadow and rounded rows, rather than the browser's
-   native menu. Its rows carry the blue and grey the control was asked for. */
+   native menu. Its rows use the page's own text and hover tones; a selected row
+   is told apart by weight and the muted surface, not by a different colour. */
 .class-settings__dropdown { position: relative; max-width: 320px; }
 
 .dashboard .class-settings__dropdown-button {
@@ -771,17 +772,17 @@ body, html {
 .class-settings__dropdown-option {
   padding: 9px 10px;
   border-radius: 8px;
-  color: #1d5fa8;
+  color: var(--text);
   font-size: 14px;
   cursor: pointer;
 }
 
 .class-settings__dropdown-option:hover,
-.class-settings__dropdown-option:focus-visible { background: #eef1f5; outline: none; }
+.class-settings__dropdown-option:focus-visible { background: #eaf0e5; outline: none; }
 
 .class-settings__dropdown-option[aria-selected='true'] {
-  background: #eef1f5;
-  color: #124a86;
+  background: var(--surface-muted);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -1565,15 +1566,16 @@ body.social-web-open .dashboard { height: 100dvh; }
   .dashboard select:hover { background-color: #26312a; border-color: #38463b; }
   .dashboard select option { background: #18201b; color: var(--text); }
 
-  /* The Visibility list: a dark panel, its rows blue on grey as in the light. */
+  /* The Visibility list: a dark panel, its rows in the page's own text and
+     hover tones, as in the light theme. */
   .dashboard .class-settings__dropdown-button { border-color: var(--border); background: var(--surface-muted); color: var(--text); }
   .dashboard .class-settings__dropdown-button:hover { background: #26312a; border-color: #38463b; }
   .class-settings__dropdown-chevron { fill: #98a89d; }
   .class-settings__dropdown-list { border-color: #2f3b32; background: #1b2420; box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45); }
-  .class-settings__dropdown-option { color: #8ec2f8; }
+  .class-settings__dropdown-option { color: var(--text); }
   .class-settings__dropdown-option:hover,
-  .class-settings__dropdown-option:focus-visible { background: #222a33; }
-  .class-settings__dropdown-option[aria-selected='true'] { background: #222a33; color: #bcd9fb; }
+  .class-settings__dropdown-option:focus-visible { background: #212b24; }
+  .class-settings__dropdown-option[aria-selected='true'] { background: var(--surface-muted); color: var(--text); }
   .dashboard input[type='text'],
   .dashboard input[type='email'],
   .dashboard input[type='password'] { background: var(--surface-muted); color: var(--text); }
