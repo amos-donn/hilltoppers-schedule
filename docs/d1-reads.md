@@ -58,7 +58,7 @@ notices name (3). `G` = every live grant in the school (160).
 | `DELETE /api/notices/:id` | session, one `DELETE` | 2 |
 | `GET /api/schedule/:profileId` | session, the owner's account row, the live grant | 2 + 2 = 4 |
 | `GET /api/version` | nothing | 0 |
-| `GET /api/stats` | public; one statement of counts over accounts, sessions, grants, requests, notices and notice_acks, plus the newest timestamp | 1 statement, 1 result row; scans each small table once. Cached at the edge for 300 s, so a repeat costs 0 rows |
+| `GET /api/stats` | public; one statement of scalar counts over accounts, sessions, grants, requests and notices, plus the newest timestamp | 1 statement, 1 result row; scans the small tables without joining or compounding. Cached at the edge for 300 s, so a repeat costs 0 rows |
 | `GET /api/admin/auto-grants` | grants nobody approved, with both profiles in one join | not part of a school day |
 
 ## The normal school day

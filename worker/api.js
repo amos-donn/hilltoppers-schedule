@@ -2052,8 +2052,10 @@ async function handleStats(request, env) {
   const weekAgo = now - 60 * 60 * 24 * 7;
 
   // Every count comes back in one row. Active means the account signed in (a
-  // session row) or changed its profile in the window. The newest timestamp is
-  // the latest activity column across the tables, or null on an empty database.
+  // session row) in the window. The newest timestamp is the latest activity
+  // column across the tables, or null on an empty database. No compound SELECT
+  // is used: D1 rejects a long UNION chain, and separate scalar subqueries are
+  // simpler and equally cheap on tables this size.
   const row = await env.DB.prepare(
     `SELECT
        (SELECT COUNT(*) FROM accounts) AS accounts_total,
@@ -2061,34 +2063,33 @@ async function handleStats(request, env) {
        (SELECT COUNT(*) FROM requests WHERE status = 'pending') AS requests_pending,
        (SELECT COUNT(*) FROM requests WHERE status = 'accepted') AS requests_accepted,
        (SELECT COUNT(*) FROM notices WHERE kind NOT LIKE 'announcement.%') AS notices_sent,
-       (SELECT COUNT(*) FROM (
-          SELECT account_id FROM sessions WHERE created_at >= ?
-          UNION
-          SELECT id FROM accounts WHERE updated_at >= ?
-        )) AS active_24h,
-       (SELECT COUNT(*) FROM (
-          SELECT account_id FROM sessions WHERE created_at >= ?
-          UNION
-          SELECT id FROM accounts WHERE updated_at >= ?
-        )) AS active_7d,
-       (SELECT MAX(ts) FROM (
-          SELECT MAX(created_at) AS ts FROM sessions
-          UNION ALL SELECT MAX(created_at) FROM accounts
-          UNION ALL SELECT MAX(updated_at) FROM accounts
-          UNION ALL SELECT MAX(created_at) FROM grants
-          UNION ALL SELECT MAX(revoked_at) FROM grants
-          UNION ALL SELECT MAX(created_at) FROM requests
-          UNION ALL SELECT MAX(decided_at) FROM requests
-          UNION ALL SELECT MAX(created_at) FROM notices
-          UNION ALL SELECT MAX(seen_at) FROM notices
-          UNION ALL SELECT MAX(answered_at) FROM notice_acks
-        )) AS newest_activity`
+       (SELECT COUNT(DISTINCT account_id) FROM sessions WHERE created_at >= ?) AS active_24h,
+       (SELECT COUNT(DISTINCT account_id) FROM sessions WHERE created_at >= ?) AS active_7d,
+       (SELECT MAX(created_at) FROM sessions) AS newest_session,
+       (SELECT MAX(created_at) FROM accounts) AS newest_account,
+       (SELECT MAX(updated_at) FROM accounts) AS newest_account_update,
+       (SELECT MAX(created_at) FROM grants) AS newest_grant,
+       (SELECT MAX(revoked_at) FROM grants) AS newest_revoke,
+       (SELECT MAX(created_at) FROM requests) AS newest_request,
+       (SELECT MAX(decided_at) FROM requests) AS newest_decision,
+       (SELECT MAX(created_at) FROM notices) AS newest_notice,
+       (SELECT MAX(seen_at) FROM notices) AS newest_seen`
   )
-    .bind(dayAgo, dayAgo, weekAgo, weekAgo)
+    .bind(dayAgo, weekAgo)
     .first();
 
   const num = (value) => Number(value) || 0;
-  const newest = num(row && row.newest_activity);
+  const newest = Math.max(
+    num(row && row.newest_session),
+    num(row && row.newest_account),
+    num(row && row.newest_account_update),
+    num(row && row.newest_grant),
+    num(row && row.newest_revoke),
+    num(row && row.newest_request),
+    num(row && row.newest_decision),
+    num(row && row.newest_notice),
+    num(row && row.newest_seen),
+  );
   const body = {
     generatedAt: new Date(now * 1000).toISOString(),
     note: 'Public aggregate counts only. No names, emails, profile IDs, schedules, or other personal data.',
@@ -2110,7 +2111,7 @@ async function handleStats(request, env) {
       activeAccounts24h: num(row && row.active_24h),
       activeAccounts7d: num(row && row.active_7d),
       newestActivityAt: newest > 0 ? new Date(newest * 1000).toISOString() : null,
-      activeMeans: 'An account with a new sign-in session or a profile change in the window.',
+      activeMeans: 'An account with a new sign-in session in the window.',
     },
   };
 
