@@ -58,6 +58,7 @@ notices name (3). `G` = every live grant in the school (160).
 | `DELETE /api/notices/:id` | session, one `DELETE` | 2 |
 | `GET /api/schedule/:profileId` | session, the owner's account row, the live grant | 2 + 2 = 4 |
 | `GET /api/version` | nothing | 0 |
+| `GET /api/stats` | public; one statement of counts over accounts, sessions, grants, requests, notices and notice_acks, plus the newest timestamp | 1 statement, 1 result row; scans each small table once. Cached at the edge for 300 s, so a repeat costs 0 rows |
 | `GET /api/admin/auto-grants` | grants nobody approved, with both profiles in one join | not part of a school day |
 
 ## The normal school day
@@ -94,6 +95,11 @@ the same student's account was read four times in one page load.
 | `GET /api/notices` | 160 | 6 | 960 |
 | `GET /api/schedule` | 320 | 2 | 640 |
 | **Total** | **640** | | **3,840** |
+
+`GET /api/stats` is not part of a dashboard load. Polled every minute, its
+300 s edge cache limits it to one table scan per 5 minutes (at most 288 scans a
+day), about 86,000 rows a day in the pessimistic case; a few reads a day is
+far less.
 
 A load that repeats inside the cache window costs **0** rows (measured below).
 
@@ -152,6 +158,7 @@ binding and no change to `wrangler.toml`.
 | `directory` | token SHA-256 + query string | 60 s |
 | `schedule/:profileId` | token SHA-256 + profile id | 15 s |
 | Social web graph | none — one copy for everyone | 120 s |
+| Public stats (`/api/stats`) | none — the same counts for everyone | 300 s |
 
 - The key carries the **hash** of the session cookie, so one student's entry can
   never answer another student's request. The cookie itself is never stored.
@@ -167,6 +174,12 @@ binding and no change to `wrangler.toml`.
 - Only `200` responses are stored. Signed-out, `403`, `404` and `500` responses
   are not, and nothing that sets a cookie is cached.
 - Mutations are never cached. Admin routes and `/api/version` bypass the cache.
+- `GET /api/stats` needs no session and returns counts only. Its one statement
+  scans the tables to count them, which is bounded by the school's size (about
+  300 rows on the model above). The answer is a single shared cache entry for
+  300 s, and the response also sends `Cache-Control: public, max-age=60,
+  s-maxage=300`. So the extra cost is at most one scan per colo per 5 minutes,
+  not one per reader.
 
 What it buys, in the worst realistic case:
 

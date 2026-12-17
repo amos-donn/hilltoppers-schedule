@@ -1098,6 +1098,47 @@ await test('an asker can withdraw a request that is still waiting', async () => 
   assert.equal(reasked.body.outgoing.find((entry) => entry.id === request.id).status, 'pending');
 });
 
+await test('public stats report aggregate counts and no personal data', async () => {
+  const statsEnv = makeEnv();
+  const owner = await signIn(statsEnv, { sub: 'stats-owner', email: 'stats.owner@x.org', name: 'Stats Owner' });
+  const ownerMe = (await call(statsEnv, '/api/me', { cookie: owner })).body;
+  const askerA = await signIn(statsEnv, { sub: 'stats-a', email: 'stats.a@x.org', name: 'Stats A' });
+  const askerB = await signIn(statsEnv, { sub: 'stats-b', email: 'stats.b@x.org', name: 'Stats B' });
+
+  // Signed out, still 401 on the private routes.
+  assert.equal((await call(statsEnv, '/api/me')).status, 401, '/api/me stays signed-in only');
+
+  for (const cookie of [askerA, askerB]) {
+    await call(statsEnv, '/api/requests', {
+      method: 'POST', cookie, body: { profileId: ownerMe.profileId },
+    });
+  }
+  const waiting = await call(statsEnv, '/api/requests', { cookie: owner });
+  const first = waiting.body.incoming.find((r) => r.status === 'pending');
+  await call(statsEnv, `/api/requests/${first.id}`, {
+    method: 'POST', cookie: owner, body: { decision: 'accept' },
+  });
+
+  const res = await call(statsEnv, '/api/stats');
+  assert.equal(res.status, 200, 'stats are public');
+  assert.match(res.headers.get('Cache-Control') || '', /s-maxage=300/);
+  assert.equal(res.body.accounts.total, 3);
+  assert.equal(res.body.grants.live, 1);
+  assert.equal(res.body.requests.pending, 1);
+  assert.equal(res.body.requests.accepted, 1);
+  assert.equal(res.body.notices.sent, 3);
+  assert.equal(res.body.activity.activeAccounts24h, 3);
+  assert.equal(res.body.activity.activeAccounts7d, 3);
+  assert.ok(!Number.isNaN(Date.parse(res.body.activity.newestActivityAt)),
+    'newest activity is a timestamp');
+
+  // Nothing that identifies a person leaves the endpoint.
+  for (const secret of ['stats.owner@x.org', 'Stats Owner', ownerMe.profileId, 'Stats A', 'stats.a@x.org']) {
+    assert.ok(!res.text.includes(secret), `stats must not include ${secret}`);
+  }
+  assert.equal((await call(statsEnv, '/api/stats', { method: 'POST' })).status, 405);
+});
+
 console.log(results.join('\n'));
 console.log(`\n${passed} passed, ${results.length - passed} failed`);
 process.exit(results.length - passed ? 1 : 0);

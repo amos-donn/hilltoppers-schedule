@@ -311,7 +311,11 @@ as undoing the disclosure -- the schedules were readable while the grant existed
   limits hard-error for the rest of the day if exceeded, and Workers Paid is
   $5/month if it ever matters. This database shares the account allowance with
   another project, so `docs/d1-reads.md` lists every query, its rows per call
-  and the daily total, and the read routes are cached at the edge.
+  and the daily total, and the read routes are cached at the edge. `GET /api/stats`
+  is public and read-only: it returns aggregate counts (accounts, live grants,
+  pending and accepted requests, notices, active accounts, newest activity)
+  and one timestamp, with no names, emails, profile IDs or schedules. It is
+  cached for 300 s at the edge. Every other `/api` route still requires a session.
 
 ## Tests
 

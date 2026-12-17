@@ -218,4 +218,23 @@ assert.ok(socialCold > 0);
 // itself is a cache hit: no accounts scan and no grants read.
 assert.equal(socialOther, 2, 'the graph is stored once, not once per caller');
 
+// --- 7. Public stats: one statement, then the edge cache ----------------
+cache.entries.clear();
+reset();
+const stats = await json('/api/stats', '');
+const statsRows = rowsRead;
+reset();
+const statsAgain = await json('/api/stats', '');
+console.log(`public stats: ${statsRows} statement row cold, ${rowsRead} rows on a cached repeat`);
+assert.equal(stats.status, 200, 'stats are public');
+assert.equal(stats.body.accounts.total, 5);
+assert.equal(stats.body.grants.live, 4);
+assert.equal(stats.body.requests.pending, 2);
+assert.equal(stats.body.notices.sent, 6);
+assert.equal(stats.body.activity.activeAccounts24h, 5);
+assert.equal(statsRows, 1, 'one stats statement returns one row');
+assert.equal(rowsRead, 0, 'a repeat stats read inside the TTL must not touch D1');
+assert.deepEqual(statsAgain.body, stats.body);
+assert.ok(!JSON.stringify(stats.body).includes('@'), 'no email addresses in stats');
+
 console.log('\nall read-budget checks passed');

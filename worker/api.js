@@ -23,6 +23,7 @@
  * Endpoints
  *   POST /api/auth/firebase    sign in with a Hilltoppers (Firebase) ID token
  *   POST /api/auth/logout      clears the session
+ *   GET  /api/stats            public aggregate counts only (no personal data)
  *   GET  /api/me               the signed-in account
  *   PATCH /api/me              update display name, visibility, auto-grant,
  *                              courses, and schedule settings
@@ -158,6 +159,7 @@ const AUTH_CACHE_SECONDS = 60;
 const READ_CACHE_SECONDS = 60;
 const SCHEDULE_CACHE_SECONDS = 15;
 const SOCIAL_CACHE_SECONDS = 120;
+const STATS_CACHE_SECONDS = 300;
 
 // Read routes whose response is cached per session. /api/social-web is not
 // here: it is cached once for everyone, inside its handler.
@@ -2009,6 +2011,126 @@ async function handleMarkNoticesSeen(env, account) {
  * address is not returned, and neither is the profile's owner identity beyond
  * the display name the owner already chose to show.
  */
+// ---------------------------------------------------------------------------
+// Public aggregate stats
+//
+// One read-only route for an outsider (or a status page) to see how the app is
+// doing without a session. It returns counts and one timestamp, never a name,
+// email, profile ID, course, or any other personal data. One D1 statement
+// returns every number, and the answer is cached once for the whole colo for
+// STATS_CACHE_SECONDS through the Workers Cache API, so repeat reads cost no
+// D1 rows. The public Cache-Control header also lets a browser or CDN keep the
+// copy briefly; the Worker never signs in to read it.
+// ---------------------------------------------------------------------------
+
+const STATS_CACHE_HEADERS = {
+  'Cache-Control': `public, max-age=60, s-maxage=${STATS_CACHE_SECONDS}`,
+};
+
+async function handleStats(request, env) {
+  const cache = edgeCache();
+  const key = cache ? sharedCacheKey(request, 'stats') : null;
+  if (cache) {
+    try {
+      const hit = await cache.match(key);
+      if (hit) {
+        return new Response(hit.body, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            ...STATS_CACHE_HEADERS,
+          },
+        });
+      }
+    } catch {
+      /* fall through to the database */
+    }
+  }
+
+  const now = nowSeconds();
+  const dayAgo = now - 60 * 60 * 24;
+  const weekAgo = now - 60 * 60 * 24 * 7;
+
+  // Every count comes back in one row. Active means the account signed in (a
+  // session row) or changed its profile in the window. The newest timestamp is
+  // the latest activity column across the tables, or null on an empty database.
+  const row = await env.DB.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM accounts) AS accounts_total,
+       (SELECT COUNT(*) FROM grants WHERE revoked_at IS NULL) AS grants_live,
+       (SELECT COUNT(*) FROM requests WHERE status = 'pending') AS requests_pending,
+       (SELECT COUNT(*) FROM requests WHERE status = 'accepted') AS requests_accepted,
+       (SELECT COUNT(*) FROM notices WHERE kind NOT LIKE 'announcement.%') AS notices_sent,
+       (SELECT COUNT(*) FROM (
+          SELECT account_id FROM sessions WHERE created_at >= ?
+          UNION
+          SELECT id FROM accounts WHERE updated_at >= ?
+        )) AS active_24h,
+       (SELECT COUNT(*) FROM (
+          SELECT account_id FROM sessions WHERE created_at >= ?
+          UNION
+          SELECT id FROM accounts WHERE updated_at >= ?
+        )) AS active_7d,
+       (SELECT MAX(ts) FROM (
+          SELECT MAX(created_at) AS ts FROM sessions
+          UNION ALL SELECT MAX(created_at) FROM accounts
+          UNION ALL SELECT MAX(updated_at) FROM accounts
+          UNION ALL SELECT MAX(created_at) FROM grants
+          UNION ALL SELECT MAX(revoked_at) FROM grants
+          UNION ALL SELECT MAX(created_at) FROM requests
+          UNION ALL SELECT MAX(decided_at) FROM requests
+          UNION ALL SELECT MAX(created_at) FROM notices
+          UNION ALL SELECT MAX(seen_at) FROM notices
+          UNION ALL SELECT MAX(answered_at) FROM notice_acks
+        )) AS newest_activity`
+  )
+    .bind(dayAgo, dayAgo, weekAgo, weekAgo)
+    .first();
+
+  const num = (value) => Number(value) || 0;
+  const newest = num(row && row.newest_activity);
+  const body = {
+    generatedAt: new Date(now * 1000).toISOString(),
+    note: 'Public aggregate counts only. No names, emails, profile IDs, schedules, or other personal data.',
+    cacheSeconds: STATS_CACHE_SECONDS,
+    accounts: {
+      total: num(row && row.accounts_total),
+    },
+    grants: {
+      live: num(row && row.grants_live),
+    },
+    requests: {
+      pending: num(row && row.requests_pending),
+      accepted: num(row && row.requests_accepted),
+    },
+    notices: {
+      sent: num(row && row.notices_sent),
+    },
+    activity: {
+      activeAccounts24h: num(row && row.active_24h),
+      activeAccounts7d: num(row && row.active_7d),
+      newestActivityAt: newest > 0 ? new Date(newest * 1000).toISOString() : null,
+      activeMeans: 'An account with a new sign-in session or a profile change in the window.',
+    },
+  };
+
+  if (cache) {
+    try {
+      await cache.put(key, new Response(JSON.stringify(body), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': `max-age=${STATS_CACHE_SECONDS}`,
+        },
+      }));
+    } catch {
+      /* optimisation only */
+    }
+  }
+
+  return json(body, 200, STATS_CACHE_HEADERS);
+}
+
 async function handleGetSchedule(env, account, profileId) {
   const owner = await lookupAccountByProfileId(env, profileId);
   if (!owner) return json({ error: 'not_found' }, 404);
@@ -2052,6 +2174,12 @@ export default {
     const withCors = (response) => {
       const headers = new Headers(response.headers);
       for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+      if (path === '/api/stats') {
+        // The stats route is public and carries no credentials, so any origin
+        // may read it. Every other route keeps the site-only CORS policy.
+        headers.set('Access-Control-Allow-Origin', '*');
+        headers.delete('Access-Control-Allow-Credentials');
+      }
       return new Response(response.body, { status: response.status, headers });
     };
 
@@ -2101,11 +2229,18 @@ export default {
  * /api/version in a browser is how a deploy is confirmed to have landed,
  * instead of guessed at from the page's behaviour.
  */
-const WORKER_BUILD = '2026-12-09-a';
+const WORKER_BUILD = '2026-12-17-a';
 
 async function route(request, env, url, path, method) {
   if (path === '/api/version' && method === 'GET') {
     return json({ version: WORKER_BUILD }, 200, { 'Cache-Control': 'no-store' });
+  }
+
+  // Public and read-only, so it is answered before the session check. Every
+  // other /api route below still requires a signed-in account.
+  if (path === '/api/stats') {
+    if (method === 'GET') return handleStats(request, env);
+    return json({ error: 'method_not_allowed' }, 405);
   }
 
   if (path === '/api/auth/firebase' && method === 'POST') {
