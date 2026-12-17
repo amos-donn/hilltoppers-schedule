@@ -398,17 +398,19 @@ body, html {
   flex-shrink: 0;
 }
 
+/* "Free" and "Alternating" are the same kind of control, so they share one
+   box size, one word size and one gap between the box and its word. */
 .class-settings__free-checkbox {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-weight: 500;
   font-size: 13px;
+  line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
   color: var(--text);
   flex-shrink: 0;
-  padding-left: 4px;
 }
 
 .class-settings__free-checkbox input[type='checkbox'] {
@@ -423,7 +425,9 @@ body, html {
   display: grid;
   grid-template-columns: 120px 1fr 130px;
   gap: 16px;
-  align-items: start;
+  /* The three cells hold controls of different heights, so they all centre on
+     one line instead of hanging from the top edge. */
+  align-items: center;
   padding: 16px 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -452,7 +456,6 @@ body, html {
 .class-settings__table-label {
   display: flex;
   align-items: center;
-  padding-top: 2px;
 }
 
 .class-settings__table-label strong {
@@ -501,8 +504,9 @@ body, html {
   justify-content: flex-end;
   gap: 8px;
   font-weight: 500;
-  font-size: 14px;
-  padding-top: 2px;
+  /* The same word size and line height as the "Free" label beside it. */
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .class-settings__table-toggle label {
@@ -514,10 +518,11 @@ body, html {
 }
 
 .class-settings__table-toggle input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   cursor: pointer;
   margin: 0;
+  flex-shrink: 0;
 }
 
 .class-settings__account {
@@ -694,11 +699,10 @@ body, html {
 
 .class-settings__friend-list {
   display: grid;
-  /* Cards were packed too tightly. Match the rhythm the extension's own
-     repeated rows use (see classSettings' .class-settings__table-row): 16px
-     between cards, 16px/20px of interior padding, 12px radius. */
-  gap: 16px;
-  margin-top: 16px;
+  /* One list of cards: a small gap between them and enough padding inside each
+     to tap, without the tall, airy rows of the earlier pass. */
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .class-settings__friend-row {
@@ -706,7 +710,7 @@ body, html {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 10px 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface-muted);

@@ -30,7 +30,9 @@
       try {
         fn(cachedMe);
       } catch (e) {
-        /* a broken listener must not break the others */
+        // A broken listener must not break the others, and it must not vanish
+        // either: a silent failure here once left the page on its skeletons.
+        console.error('A settings listener failed:', e);
       }
     });
   }

@@ -147,9 +147,12 @@ await test('the page never claims you are signed out before it has asked', async
   // answers. It may not already say "not signed in", and it may not already
   // offer to sign out, or a signed-in visitor watches both be taken back.
   assert.match(html, /<body class="is-booting">/, 'the page starts in its loading state');
-  assert.match(html, /id="topbar-auth" hidden>Sign out/, 'the sign-out button waits for the answer');
-  assert.match(html, /<p class="dashboard__account-note" id="topbar-text"><\/p>/,
-    'the sidebar account line is empty until it is known');
+  // The sidebar is sections only now. Sign out lives inside the signed-in
+  // card, so there is no sidebar account line to guess about.
+  assert.doesNotMatch(html, /dashboard__bottom|topbar-auth|topbar-text/,
+    'the sidebar carries no account block');
+  assert.match(html, /<div id="account-signed-in" hidden>[\s\S]*?id="account-signout"[^>]*>Sign out</,
+    'the sign-out button sits in the Account card');
   assert.match(html, /<p id="social-web-status"[^>]*><\/p>/,
     'the map does not guess "sign in" at a signed-in visitor either');
   assert.doesNotMatch(html, /Sign in to explore the Social web/, 'that sentence is no longer markup');
@@ -173,7 +176,7 @@ await test('every id in the page is unique', async () => {
 await test('signed out, the page offers sign-in and hides account panels', async () => {
   assert.equal($('account-signed-out').hidden, false);
   assert.equal($('account-signed-in').hidden, true);
-  assert.equal($('topbar-auth').hidden, true, 'the sidebar only offers sign-out when there is an account');
+  assert.equal($('topbar-auth'), null, 'the sidebar has no sign-out control any more');
   assert.match($('signin-open').textContent, /Sign in with Hilltoppers/,
     'the green button names who handles the account');
   // The form lives in the popup, which is closed until the button is pressed.
@@ -181,7 +184,13 @@ await test('signed out, the page offers sign-in and hides account panels', async
   assert.equal($('signin-dialog').hasAttribute('open'), false, 'the popup starts closed');
   assert.ok($('signin-email'), 'with an email field');
   assert.ok($('signin-password'), 'and a password field');
-  assert.equal($('notices-panel').hidden, true);
+  // Notices used to be a blank page when signed out. It stays reachable and
+  // shows the one sign-in prompt, with the real button on it.
+  assert.equal($('notices-panel').hidden, false);
+  assert.equal($('notices-signin').hidden, false, 'Notices offers sign-in');
+  assert.match($('notices-signin').textContent, /Sign in with Hilltoppers/,
+    'with the real button, not a sentence and a dead end');
+  assert.equal($('social-web-signin').hidden, false, 'and so does the Social web');
   assert.equal($('danger-panel').hidden, true);
 });
 
@@ -222,7 +231,8 @@ await test('signing in reveals every account section', async () => {
 
   assert.equal($('account-signed-in').hidden, false, 'the signed-in card shows');
   assert.equal($('account-signed-out').hidden, true);
-  assert.equal($('topbar-auth').hidden, false, 'the sidebar now offers sign-out');
+  assert.ok($('account-signed-in').contains($('account-signout')),
+    'the Account card offers sign-out');
   assert.equal($('notices-panel').hidden, false);
   assert.equal($('danger-panel').hidden, false);
   // Identity is text, not a box: there is nothing here to type in.
@@ -231,6 +241,37 @@ await test('signing in reveals every account section', async () => {
   assert.equal($('account-email').textContent, 'alice@example.org', 'the email is shown');
   assert.equal($('visibility').value, 'public', 'new accounts default to public');
   assert.equal($('auto-grant').checked, false, 'auto-grant defaults off');
+});
+
+await test('a broken listener or Social web call still leaves the page out of its boot state', async () => {
+  // The reported hang: the boot state and the Account skeleton were cleared
+  // only inside renderAccount, which account.js calls behind a try/catch. One
+  // throw, and the page stayed a skeleton with nothing in the console.
+  //
+  // Its own page, so the broken listener cannot follow the tests after it.
+  const p = mountPage({ storage: { settingsTourSeen: 1 } });
+  await signInAs('sub-boot-guard', 'guard@example.org', 'Guard');
+  await p.window.HTAccount.refresh();
+  await p.settle();
+
+  let ran = false;
+  p.window.HTAccount.onAuthChange(() => { throw new Error('a broken listener'); });
+  p.window.HTAccount.onAuthChange(() => { ran = true; });
+
+  const original = p.window.HTSocialWeb.setAccount;
+  p.window.HTSocialWeb.setAccount = () => { throw new Error('the panel is broken'); };
+  try {
+    await p.window.HTAccount.refresh();
+    await p.settle();
+    assert.ok(ran, 'the listener after the broken one still ran');
+    assert.equal(p.window.document.body.classList.contains('is-booting'), false,
+      'the boot state is gone even though the Social web threw');
+    assert.equal(p.$('account-loading').hidden, true, 'the Account skeleton is gone');
+    assert.equal(p.$('account-signed-in').hidden, false, 'and the account card itself rendered');
+  } finally {
+    p.window.HTSocialWeb.setAccount = original;
+    p.dom.window.close();
+  }
 });
 
 await test('the sign-in form hands an ID token to the Worker and starts a session', async () => {
@@ -305,32 +346,35 @@ await test('auth.js exposes every method the page and account.js call', async ()
   assert.match(w.HTAuth.CONFIG.appId, /:web:/, 'the web appId, not the iOS one');
 });
 
-await test('the visibility dropdown opens, chooses and writes through to the account', async () => {
-  // The control is the page's own list, not a select, so the click path is what
-  // has to reach the account: open it, pick a row, and the value and the save
-  // both follow.
-  const button = $('visibility-button');
-  const list = $('visibility-list');
-  const option = (value) => list.querySelector(`[data-value="${value}"]`);
+await test('the visibility select saves the choice to the account', async () => {
+  // A native select: the browser owns the menu, the arrow and the keyboard, so
+  // what the page has to get right is the value and the save.
+  const select = $('visibility');
+  assert.equal(select.tagName, 'SELECT', 'the control is a native select');
+  assert.equal(select.value, 'public', 'a new account is public');
+  assert.deepEqual([...select.options].map((option) => option.value), ['public', 'private']);
+  assert.match(select.options[0].textContent, /^Public/);
+  assert.match(select.options[0].textContent, /discoverable by search \(default\)$/,
+    'the option says it is the default');
+  assert.match(select.options[1].textContent, /^Private/);
+  assert.match(select.options[1].textContent, /only people I give my ID to$/);
 
-  assert.equal(list.hidden, true, 'the list starts closed');
-  button.dispatchEvent(new window.Event('click'));
-  assert.equal(list.hidden, false, 'clicking the button opens the list');
-  assert.equal(button.getAttribute('aria-expanded'), 'true', 'and says it is open');
-
-  option('private').dispatchEvent(new window.Event('click', { bubbles: true }));
+  select.value = 'private';
+  select.dispatchEvent(new window.Event('change'));
   await settle();
-  assert.equal($('visibility').value, 'private', 'choosing a row sets the value');
-  assert.equal(list.hidden, true, 'and closes the list');
-  assert.equal(option('private').getAttribute('aria-selected'), 'true', 'the row is marked chosen');
-  assert.match($('visibility-button-text').textContent, /^Private/, 'and the button shows the choice');
   assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 0, 'the choice reached the account');
 
+  // A fresh render of the account puts the stored value back in the control.
+  await window.HTAccount.refresh();
+  await settle();
+  assert.equal(select.value, 'private', 'the control shows what the account holds');
+
   // Back to public, which is where the tests around this one expect Alice.
-  button.click();
-  option('public').dispatchEvent(new window.Event('click', { bubbles: true }));
+  select.value = 'public';
+  select.dispatchEvent(new window.Event('change'));
   await settle();
   assert.equal(await plainFieldOf('sub-page-alice', 'is_public'), 1);
+  assert.equal(select.value, 'public');
 });
 
 await test('the auto-grant toggle writes through to the account, both ways', async () => {
@@ -889,14 +933,14 @@ await test('marking notices read clears the new badge', async () => {
   assert.equal($('notices-tab-badge').hidden, true, 'the Notices tab marker clears too');
 });
 
-await test('the sidebar sign-out returns the page to the signed-out state and takes local data with it', async () => {
+await test('the Account sign-out returns the page to the signed-out state and takes local data with it', async () => {
   // Dave's card was filled from Carol's grant. None of it may stay behind in a
   // shared browser for the next student, who would inherit courses they never
   // chose.
   const before = JSON.parse(window.localStorage.getItem('friends') || '[]');
   assert.ok(before.length > 0, 'the account has local card data to clear');
 
-  $('topbar-auth').dispatchEvent(new window.Event('click'));
+  $('account-signout').dispatchEvent(new window.Event('click'));
   await settle();
   assert.equal($('account-signed-out').hidden, false);
   assert.equal($('account-signed-in').hidden, true);
@@ -987,8 +1031,12 @@ await test('a friend card opens a popup with their blocks, grade and lunch', asy
   assert.equal(cached.grade, 11, 'and the grade');
   assert.equal(cached.lunchWave, 1, 'and the lunch wave');
   const row = [...$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((r) => r.textContent.includes(erinProfileId));
+    .find((r) => (r.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
   assert.ok(row, 'Erin is on the card');
+  // The card is titled with the name alone, and so is its accessible label.
+  assert.equal(row.querySelector('.class-settings__friend-name').textContent, 'Erin');
+  assert.doesNotMatch(row.textContent, /@example\.org/,
+    'the email is not in the title line');
   // The access pill reports access; the card itself is the control, so the
   // pill must not be a separate way into anything.
   assert.equal(row.querySelector('.class-settings__pill--see').tagName, 'SPAN',
@@ -1027,7 +1075,7 @@ await test('a friend card opens a popup with their blocks, grade and lunch', asy
 await test('a friend card shows the access it holds and keeps it across reloads', async () => {
   const erinProfileId = (await accountOf('sub-page-erin')).profile_id;
   const erinRow = (p) => [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((row) => row.textContent.includes(erinProfileId));
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
   const assertAccess = (p) => {
     const row = erinRow(p);
     assert.ok(row, 'Erin has a friend card');
@@ -1068,7 +1116,7 @@ await test('a card can be quietly removed without changing access, and access ca
   // delete the cached courses but leave the access row (and its access) alone.
   const erinProfileId = (await accountOf('sub-page-erin')).profile_id;
   const rowFor = () => [...$('friend-rows').querySelectorAll('.class-settings__friend-row')]
-    .find((row) => row.textContent.includes(erinProfileId));
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
 
   let row = rowFor();
   assert.ok(row, 'Erin is on Frank\'s card');
@@ -1629,9 +1677,8 @@ await test('friends are reordered by dragging a row onto another', async () => {
   // The page also adopts friends it has been granted, so only the three seeded
   // rows are asserted on; their relative order is what the drag changes.
   const seededNames = () => rows()
-    .map((r) => r.querySelector('strong').textContent)
-    .filter((label) => SEEDED.some((email) => label.includes(email)))
-    .map((label) => label.replace(/\s*\(.*\)$/, ''));
+    .map((r) => r.querySelector('.class-settings__friend-name').textContent)
+    .filter((name) => ['Ana', 'Ben', 'Cleo'].includes(name));
   const order = () => JSON.parse(dragPage.window.localStorage.getItem('friends') || '[]')
     .filter((f) => SEEDED.includes(f.email))
     .map((f) => f.name);
@@ -1682,9 +1729,9 @@ await test('friends are reordered by dragging a row onto another', async () => {
   const reloaded = mountPage({ storage: { friends: JSON.parse(dragPage.window.localStorage.getItem('friends')) } });
   await reloaded.settle();
   assert.deepEqual(
-    [...reloaded.$('friend-rows').querySelectorAll('strong')].map((n) => n.textContent)
-      .filter((label) => SEEDED.some((email) => label.includes(email)))
-      .map((label) => label.replace(/\s*\(.*\)$/, '')),
+    [...reloaded.$('friend-rows').querySelectorAll('.class-settings__friend-name')]
+      .map((n) => n.textContent)
+      .filter((name) => ['Ana', 'Ben', 'Cleo'].includes(name)),
     ['Ana', 'Cleo', 'Ben'],
     'the new order is what the card will show'
   );
@@ -1933,23 +1980,53 @@ await test('a step that switches tab moves the page to it first', async () => {
   t.window.HTTour.stop();
 });
 
-await test('Escape and Skip both leave, and only a completed run is remembered', async () => {
-  // Start from a visitor who has never seen the tour, so "not remembered yet"
-  // is the honest starting state.
-  const t = mountPage({ storage: { settingsTourSeen: 1 } });
-  t.window.localStorage.removeItem('settingsTourSeen');
-  t.window.HTTour.start();
+await test('leaving the tour on purpose is remembered, so a refresh does not bring it back', async () => {
+  // The reported bug: Skip left no flag, so the tour came back on every load.
+  const skipped = mountPage({ storage: { settingsTourSeen: 1 } });
+  skipped.window.localStorage.removeItem('settingsTourSeen');
+  skipped.window.HTTour.start();
+  assert.equal(skipped.window.HTTour.isRunning(), true, 'the tour is up to skip');
+  skipped.$('tour-skip').click();
+  assert.equal(skipped.window.HTTour.isRunning(), false, 'Skip leaves the tour');
+  assert.equal(skipped.window.localStorage.getItem('settingsTourSeen'), '1',
+    'Skip is remembered');
 
-  t.window.document.dispatchEvent(new t.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(t.window.HTTour.isRunning(), false, 'Escape leaves the tour');
-  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), null,
-    'leaving early does not mark it seen, so it can be replayed');
+  // A cold load with that stored flag is what a refresh looks like.
+  const reloaded = mountPage({ storage: { settingsTourSeen: 1 } });
+  await signInAs('sub-tour-skip', 'skip@example.org', 'Skip');
+  await reloaded.window.HTAccount.refresh();
+  await reloaded.settle();
+  assert.equal(reloaded.window.HTTour.isRunning(), false,
+    'the next load does not show the tour again');
 
-  t.window.HTTour.start();
-  t.$('tour-skip').click();
-  assert.equal(t.window.HTTour.isRunning(), false, 'Skip leaves too');
-  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), null,
-    'skipping is not finishing');
+  // Every other deliberate way out is remembered the same way.
+  const escaped = mountPage({ storage: { settingsTourSeen: 1 } });
+  escaped.window.localStorage.removeItem('settingsTourSeen');
+  escaped.window.HTTour.start();
+  escaped.window.document.dispatchEvent(new escaped.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(escaped.window.HTTour.isRunning(), false, 'Escape leaves the tour');
+  assert.equal(escaped.window.localStorage.getItem('settingsTourSeen'), '1',
+    'Escape is remembered');
+
+  const dimmed = mountPage({ storage: { settingsTourSeen: 1 } });
+  dimmed.window.localStorage.removeItem('settingsTourSeen');
+  dimmed.window.HTTour.start();
+  dimmed.$('tour').querySelector('.tour__scrim-full').click();
+  assert.equal(dimmed.window.HTTour.isRunning(), false, 'a click on the dimmed page leaves');
+  assert.equal(dimmed.window.localStorage.getItem('settingsTourSeen'), '1',
+    'clicking the dimmed page is remembered too');
+
+  // A stop that is not the visitor's choice -- a step whose target is missing
+  // or hidden, as for a signed-out visitor -- must not count as done, so the
+  // real tour still plays once the target is there.
+  const bailed = mountPage({ storage: { settingsTourSeen: 1 } });
+  bailed.window.localStorage.removeItem('settingsTourSeen');
+  bailed.window.HTTour.start();
+  assert.equal(bailed.window.HTTour.isRunning(), true, 'the tour is up before the bail-out');
+  bailed.window.HTTour.stop();
+  assert.equal(bailed.window.HTTour.isRunning(), false, 'the bail-out closes it');
+  assert.equal(bailed.window.localStorage.getItem('settingsTourSeen'), null,
+    'a bail-out for a missing target is not remembered');
 });
 
 await test('the Replay button in Account brings the tour back', async () => {
@@ -1965,6 +2042,13 @@ await test('the Replay button in Account brings the tour back', async () => {
   assert.equal(t.window.HTTour.isRunning(), true, 'clicking it starts the tour');
   assert.equal(t.$('tour-count').textContent, 'Step 1 of ' + t.window.HTTour.steps().length,
     'from the beginning');
+
+  // Replay still works after a skip has stored the flag.
+  t.$('tour-skip').click();
+  assert.equal(t.window.localStorage.getItem('settingsTourSeen'), '1',
+    'skipping the replay stores the flag again');
+  t.$('tour-replay').click();
+  assert.equal(t.window.HTTour.isRunning(), true, 'and Replay brings it back again');
 
   t.window.HTTour.stop();
 });
@@ -2002,6 +2086,126 @@ await test('a step with no visible target drops out of the tour', async () => {
     t.$('tour-next').click();
   }
   t.window.HTTour.stop();
+});
+
+// ---------------------------------------------------------------------------
+// The UI pass of 11 Dec 2026: card titles, the access sentence, the reset
+// button, and the phone-width nav.
+// ---------------------------------------------------------------------------
+
+await test('a friend card is titled with the name alone and says what no access means', async () => {
+  const p = mountPage({ storage: { friends: [
+    { email: 'erin@example.org', name: 'Erin', grade: 11, lunchWave: 1 },
+    { email: 'avery@example.org', name: 'Avery Longname', grade: 12 },
+  ] } });
+  await p.settle();
+  const rows = [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')];
+  const named = (name) => rows.find((row) =>
+    (row.querySelector('.class-settings__friend-name') || {}).textContent === name);
+  const erin = named('Erin');
+  assert.ok(erin, 'the card is there');
+
+  // One line, one size, name only: the email is gone from the title and from
+  // every accessible label on the row.
+  assert.doesNotMatch(erin.textContent, /erin@example\.org/, 'no email in the title line');
+  assert.doesNotMatch(erin.querySelector('.class-settings__grip').getAttribute('aria-label'), /@/,
+    'and the grip is labelled with the name, not the address');
+  assert.doesNotMatch(erin.querySelector('.class-settings__overflow').getAttribute('aria-label'), /@/,
+    'nor is the overflow menu');
+  assert.match(erin.querySelector('.class-settings__friend-meta').textContent, /Junior/,
+    'grade and lunch stay on the quiet second line');
+
+  // The grey "No access" pill read as a broken button. The card says it in a
+  // sentence instead, and keeps the menu for the actions.
+  assert.equal(erin.querySelector('.class-settings__pill'), null, 'no access pill');
+  assert.match(erin.textContent, /They have not shared their schedule with you\./,
+    'a plain sentence in the quiet text');
+  erin.querySelector('.class-settings__overflow').click();
+  await p.settle(2);
+  const reopened = [...p.$('friend-rows').querySelectorAll('.class-settings__friend-row')]
+    .find((row) => (row.querySelector('.class-settings__friend-name') || {}).textContent === 'Erin');
+  assert.ok([...reopened.querySelectorAll('.class-settings__menu-item')]
+    .some((item) => /Remove from card/.test(item.textContent)),
+    'the actions are still in the menu, in words');
+
+  // A card is only as tall as its text, and the title cannot wrap to a second
+  // line. The fixed 92px floor made every card look bloated.
+  const css = readFileSync(repoPath('dashboard.css'), 'utf8');
+  const rowRule = css.match(/\.dashboard \.class-settings__friend-row\s*\{([^}]*)\}/)[1];
+  assert.doesNotMatch(rowRule, /min-height/, 'no fixed height floor on a friend card');
+  const base = readFileSync(repoPath('classSettings.css'), 'utf8');
+  const baseRow = base.match(/\.class-settings__friend-row\s*\{([^}]*)\}/)[1];
+  assert.match(baseRow, /padding:\s*10px 16px/, 'the card carries a small vertical padding');
+  assert.match(baseRow, /border-radius:\s*12px/, 'and keeps its 12px radius');
+  const list = base.match(/\.class-settings__friend-list\s*\{([^}]*)\}/)[1];
+  assert.match(list, /gap:\s*10px/, 'the cards sit close together');
+  const nameRule = css.match(/\.dashboard \.class-settings__friend-name\s*\{([^}]*)\}/)[1];
+  assert.match(nameRule, /white-space:\s*nowrap/, 'the name is one line');
+  assert.match(nameRule, /text-overflow:\s*ellipsis/, 'cut with an ellipsis');
+  p.dom.window.close();
+});
+
+await test('Reset all settings sits at the bottom of Account and names what it clears', async () => {
+  const p = mountPage();
+  await p.settle();
+  const button = p.$('reset');
+  assert.equal(button.textContent.trim(), 'Reset all settings', 'the name says what it resets');
+  assert.equal(p.$('page-header').contains(button), false, 'it is not a header control any more');
+  assert.ok(p.$('panel-account').contains(button), 'and still lives on Account');
+  const sections = [...p.$('panel-account').querySelectorAll('.class-settings__panel')];
+  assert.equal(sections[sections.length - 1], p.$('reset-panel'), 'it is the last section of Account');
+
+  let asked = '';
+  p.window.confirm = (message) => { asked = message; return false; };
+  button.click();
+  assert.match(asked, /course names/i, 'the confirm names the course names');
+  assert.match(asked, /time format/i, 'and the time format');
+  assert.match(asked, /grade/i, 'and the grade');
+  assert.match(asked, /lunch/i, 'and the lunch');
+  assert.match(asked, /friends/i, 'and says the friends are not touched');
+  p.dom.window.close();
+});
+
+await test('the settings panels start at the top and the nav is one row at phone widths', async () => {
+  const css = readFileSync(repoPath('dashboard.css'), 'utf8');
+
+  // A short panel used to be pulled into the middle of the screen, which put
+  // the Notices heading far below the nav and made the page jump between tabs.
+  assert.match(css, /\.dashboard__content\s*\{[^}]*align-self:\s*start/,
+    'the content column is top-aligned');
+  const panel = css.match(/\.dashboard__panel\s*\{([^}]*)\}/)[1];
+  assert.match(panel, /align-content:\s*start/, 'panels start at the top');
+  assert.match(panel, /min-height:\s*\d+px/, 'with one stable minimum height, so tabs do not jump');
+
+  // Phone widths: one row that scrolls, in a capped height.
+  const nav = (css.match(/\.dashboard__nav\s*\{([^}]*flex-wrap:\s*nowrap[^}]*)\}/) || [])[1];
+  assert.ok(nav, 'the phone-width nav does not wrap');
+  assert.match(nav, /overflow-x:\s*auto/, 'it scrolls sideways if it must');
+  assert.match(nav, /max-height:\s*\d+px/, 'and the bar has a height cap');
+});
+
+// --- button weights, borders and radii --------------------------------------
+
+await test('one border colour and two radii carry the whole site', async () => {
+  const dashboard = readFileSync(repoPath('dashboard.css'), 'utf8');
+  const popup = readFileSync(repoPath('popup.css'), 'utf8');
+
+  assert.match(dashboard, /--radius-control:\s*8px/, 'buttons use one radius');
+  assert.match(dashboard, /--radius-card:\s*12px/, 'cards use one radius');
+  assert.match(dashboard, /\.dashboard button\.primary[^{]*\{[^}]*border-radius:\s*var\(--radius-control\)/,
+    'the primary button takes it from the token');
+  assert.doesNotMatch(dashboard, /border-radius:\s*9px/, 'no stray 9px control radius is left');
+  assert.doesNotMatch(dashboard, /border-radius:\s*14px|border-radius:\s*16px/,
+    'and no third card radius either');
+
+  // The card page follows the same two radii.
+  assert.match(popup, /\.friend-card\s*\{[^}]*border-radius:\s*12px/);
+  assert.match(popup, /\.primary-card|border-radius:\s*12px/);
+  const index = readFileSync(repoPath('index.html'), 'utf8');
+  assert.match(index, /\.signin-prompt__button\s*\{[^}]*border-radius:\s*8px/,
+    'its quiet buttons are 8px too');
+  assert.match(index, /\.grade-prompt-option\s*\{[^}]*border-radius:\s*8px/,
+    'and so are the grade answers');
 });
 
 console.log(results.join('\n'));

@@ -84,28 +84,21 @@ await test('the stylesheet does not crop or tint the logo', () => {
   assert.ok(!/border-radius\s*:\s*50%/.test(rule), 'the mark is not clipped into a circle');
 });
 
-await test('the brand shows the title with its alt-project subtitle', () => {
+await test('the brand is the logo and title alone, with one divider under it', () => {
   const brand = html['settings.html'].match(/<div class="dashboard__brand">[\s\S]*?<\/div>\s*<\/div>/)[0];
   assert.match(
     brand,
     /<div class="dashboard__brand-head">[\s\S]*?<img[^>]+class="dashboard__mark"[\s\S]*?<strong>Hilltopper Friends<\/strong>[\s\S]*?<\/div>/,
     'the logo and title share the head row'
   );
-  assert.match(
-    brand,
-    /<\/div>\s*<small>alt \/ schedule - a hilltoppers\/alt project<\/small>/,
-    'the subtitle follows the head, above the line above the tabs'
-  );
-});
+  assert.doesNotMatch(brand, /<small>/, 'the alt-project note is gone');
 
-await test('a divider sits under the logo + title, above the alt-project note', () => {
-  // Two rules: one under the brand head, and the block's own bottom border,
-  // which is the line above the tabs. The note sits between them.
+  // One rule between the brand and the tabs, not two.
   const css = readFileSync(repoPath('dashboard.css'), 'utf8');
   const head = css.match(/\.dashboard__brand-head\s*\{([^}]*)\}/)[1];
-  assert.match(head, /border-bottom:\s*1px solid var\(--border\)/, 'the head carries the divider');
-  const brand = css.match(/\.dashboard__brand\s*\{([^}]*)\}/)[1];
-  assert.match(brand, /border-bottom:\s*1px solid var\(--border\)/, 'the block keeps the line above the tabs');
+  assert.doesNotMatch(head, /border-bottom/, 'the head carries no divider of its own');
+  const block = css.match(/\.dashboard__brand\s*\{([^}]*)\}/)[1];
+  assert.match(block, /border-bottom:\s*1px solid var\(--border\)/, 'the one line above the tabs stays');
 });
 
 await test('the sidebar matches the reference dashboard width', () => {

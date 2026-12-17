@@ -962,7 +962,9 @@
       generation++; workspace.hidden = true; graph = { nodes: [], edges: [] }; positions.clear();
       scene.replaceChildren(); clearPeople(); closeFind();
       count.textContent = ''; count.hidden = true; detailsBody.textContent = ''; details.hidden = true; selected = '';
-      status.textContent = 'Sign in from Account to explore the Social web.';
+      // The signed-out message is the page's sign-in prompt now, which carries
+      // the button. A second sentence here would only repeat it.
+      status.textContent = '';
     } else if (changed) refresh();
   }
   if (findCard) {
