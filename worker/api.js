@@ -2230,7 +2230,7 @@ export default {
  * /api/version in a browser is how a deploy is confirmed to have landed,
  * instead of guessed at from the page's behaviour.
  */
-const WORKER_BUILD = '2026-12-17-a';
+const WORKER_BUILD = '2026-12-17-b';
 
 async function route(request, env, url, path, method) {
   if (path === '/api/version' && method === 'GET') {
